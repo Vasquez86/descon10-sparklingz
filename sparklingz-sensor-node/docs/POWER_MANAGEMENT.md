@@ -7,7 +7,7 @@ The radio uses upstream sleep on shutdown with NSS and RESET held high. Confirm
 with a scope including power-up and USB reset. The ROM may drive UART0 on GPIO43.
 No software-only test establishes zero parasitic current.
 
-Defaults are 60 s sampling, 900 s reports, 25 s slots, 60 s ACK window. Low
+Defaults are 60 s sampling, 900 s reports, 25 s slots, 60 s ACK window. With SPARKLINGZ_BATTERY_DIVIDER=1 only, low
 battery below 10 percent latches an urgent report and doubles intervals until
 13 percent. Invalid battery or voltage below 3300 mV suppresses radio startup.
 Adjust for actual chemistry. Percent is a linear estimate between 3200 and 4200 mV.

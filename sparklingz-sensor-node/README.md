@@ -1,5 +1,7 @@
 # Sparklingz Sensor Node — specification v1.3
 
+**v1.3.1 USB power** — GPIO4 battery monitoring is disabled. Leave GPIO4 open. See [release notes](release/NOTES.md) for update and reactivation instructions.
+
 Experimental firmware for **Seeed XIAO ESP32-S3 + Wio-SX1262 B2B**, 8 MB,
 EU_868 MEDIUM_FAST. See UPSTREAM.md and docs/TEST_PLAN.md before deployment.
 Use a suitable antenna and confirm local regulations before enabling a radio.
@@ -50,7 +52,7 @@ volatile samples. Do not disconnect a sensor holding undelivered RTC data.
 ## Wiring and commissioning
 
 Master uses USB power, antenna and B2B radio only. Sensor uses the same B2B
-radio plus GPIO1 capacitive, GPIO4 battery divider, GPIO5 resistive input,
+radio plus GPIO1 capacitive, GPIO4 optional battery divider, GPIO5 resistive input,
 GPIO6 excitation through 10 kΩ, GPIO43 DS18B20, GPIO44 active-high switch
 with external pulldown. Reserve GPIO2/3. Verify board pinout, switch and
 voltage limits before connecting. See the sensor wiring guide.
