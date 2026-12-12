@@ -53,7 +53,7 @@ static void sample() {
   auto s = measure(rtc.clockBase ? t : 0, rtc.clockBase);
   if (!(s.flags & 8) && s.battery < rtc.cfg.low)
     s.flags |= 16;
-  rtc.inhibit = (s.flags & 8) || s.mv < rtc.cfg.critical;
+  rtc.inhibit = batteryBlocksRadio(s, rtc.cfg.critical);
   rtc.append(s, mono());
   rtc.nextSample = next(t, rtc.cfg.epoch, rtc.cfg.sample * (rtc.low ? 2 : 1));
 }
@@ -110,6 +110,10 @@ static void command(char *line) {
     return;
   }
   if (!strncmp(line, "CALIBRATE ", 10)) {
+    if constexpr (!hasDivider) {
+      Serial.println("@SZ BATTERY_DISABLED");
+      return;
+    }
     char *end;
     U ref = strtoul(line + 10, &end, 10);
     if (*end || ref < 3000 || ref > 4200)
@@ -334,7 +338,7 @@ static void boot() {
   pinMode(USER_BUTTON, INPUT_PULLUP);
   serviceMode = !digitalRead(USER_BUTTON);
   nvs.begin("sparkling", false);
-  batteryGain = nvs.getUInt("gain", 1000000);
+  if constexpr (hasDivider) batteryGain = nvs.getUInt("gain", 1000000);
   if (esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_TIMER || !rtc.valid()) {
     rtc = Retained{};
     rtc.magic = 0x535a0001;
@@ -346,6 +350,10 @@ static void boot() {
       nvs.remove("cfg");
       rtc.cfg = Config{};
     }
+  }
+  if constexpr (!hasDivider) {
+    rtc.low = false;
+    rtc.inhibit = false;
   }
   budget = &rtc.duty;
   target = rtc.cfg.duty;
@@ -375,8 +383,8 @@ static void boot() {
   }
   auto &p = rtc.packets[rtc.used - 1];
   auto &s = p.samples[p.size - 1];
-  if (rtc.inhibit || !armed || !due || remaining() < 2000 || (s.flags & 8) ||
-      s.mv < rtc.cfg.critical) {
+  if (rtc.inhibit || !armed || !due || remaining() < 2000 ||
+      batteryBlocksRadio(s, rtc.cfg.critical)) {
     if (now() >= rtc.nextReport)
       rtc.nextReport =
           next(now(), rtc.cfg.start + rtc.cfg.offset, rtc.cfg.report);
