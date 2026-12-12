@@ -1,0 +1,108 @@
+#include "State.h"
+#include <map>
+#include <vector>
+#include <string>
+#include <cassert>
+#include <cstdio>
+#include <algorithm>
+using namespace sz;
+using namespace std;
+struct Disk {
+ map<string,vector<B>> files;
+ bool full=false,broken=false;
+ struct File{
+ Disk*d;string key;size_t pos=0;
+ operator bool()const{return d!=nullptr;}
+ size_t size(){return d->files[key].size();}
+ size_t write(const B*p,size_t n){if(d->full)return 0;auto&b=d->files[key];b.insert(b.end(),p,p+n);return n;}
+ size_t read(B*p,size_t n){if(pos+n>size())return 0;memcpy(p,d->files[key].data()+pos,n);pos+=n;return n;}
+ void flush(){}void close(){}
+ const char*name(){return key.c_str()+1;}
+ File openNextFile(){auto it=d->files.upper_bound(key);if(it==d->files.end())return {};key=it->first;return {d,key};}
+ };
+ File open(const char*k,const char*mode="r"){if(*mode=='w')files[k].clear();if(!exists(k)&&strcmp(k,"/"))return {};return {this,k};}
+ bool remove(const char*k){return files.erase(k);}
+ bool exists(const char*k){return files.count(k);}
+ bool rename(const char*a,const char*b){if(broken)return false;files[b]=files.at(a);return remove(a);}
+ U totalBytes(){return 100000;}U usedBytes(){return full?100000:0;}
+};
+enum class ProcessMessage{STOP,CONTINUE};
+struct meshtastic_MeshPacket{U from,to;int rx_rssi;float rx_snr;struct{struct{B bytes[200];int size;}payload;}decoded;};
+struct Tx{B state;};
+static U secondsNow=4000;
+static U mono(){return secondsNow;}
+static meshtastic_MeshPacket response;
+struct Nvs{size_t putBytes(const char*,const void*,size_t n){return n;}};
+#define LOCAL \
+ static Nvs nvs;static Disk LittleFS;static bool armed=true; \
+ struct Link{ProcessMessage handleReceived(const meshtastic_MeshPacket&); \
+ void send(Frame&f,U to,const B*k,bool broadcast=false){assert(f.seal(k,me(),to));response.from=me();response.to=broadcast?0xffffffff:to;memcpy(response.decoded.payload.bytes,f.data,f.n);response.decoded.payload.size=f.n;}};static Link local,*linker=&local;
+namespace gateway {
+static U me(){return 8;}
+LOCAL
+// STORAGE
+// MASTER
+}
+namespace sensor {
+static U me(){return 7;}
+LOCAL
+// STORAGE
+Retained rtc{};struct {U peer=8;B key[32]{};}secret;
+void apply(Config v,bool){if(v.version>rtc.cfg.version)rtc.cfg=v;}
+void sync(U){}
+// SENSOR
+}
+void deliver(Frame f){
+ meshtastic_MeshPacket mp{7,8,-80,3,{}};
+ assert(f.seal(sensor::secret.key,7,8));
+ auto&b=mp.decoded.payload;memcpy(b.bytes,f.data,f.n);b.size=f.n;
+ gateway::local.handleReceived(mp);
+}
+int main(){
+ auto&v=gateway::nodes[0];v.id=7;v.joined=true;
+ Tx sent{4},queued{1};
+ auto&r=sensor::rtc;r.generation=1;
+ for(int j=0;j<19;j++){Sample s{};s.battery=50;assert(r.append(s,secondsNow-20+j));}
+ sensor::waitUntil=5000;sensor::registered=true;sensor::report=9;sensor::collect();assert(sensor::total==3);
+ for(int i=0;i<3;i++){
+ auto &it=sensor::items[i];it.tx=i==2?&queued:&sent;
+ Frame f;f.begin(REPORT_MANIFEST);Identity{7,1,9,1,U(i+1)}.write(f);f.put(1);f.put(i,2);f.put(3,2);f.put(3,2);f.put(0,2);deliver(f);
+ if(i==2)continue;
+ gateway::LittleFS.broken=i==1;
+ it.p.encode(f);deliver(f);deliver(f);
+ auto bad=response;bad.decoded.payload.bytes[8]^=1;sensor::local.handleReceived(bad);assert(!it.ack);
+ sensor::local.handleReceived(response);sensor::local.handleReceived(response);assert(it.ack==(i==0));
+ }
+ assert(v.received==9&&v.duplicates==9);
+ sensor::finish();assert(r.count()==1&&r.packets[0].id==3);
+ assert(sensor::LittleFS.files.size()==1);
+ sensor::total=0;sensor::collect();assert(sensor::total==2);
+ secondsNow+=86390;sensor::collect();assert(sensor::total==2&&sensor::items[1].p.size==7&&sensor::items[1].p.id==0x20000002);secondsNow+=10;sensor::collect();assert(sensor::total==1&&sensor::LittleFS.files.empty());
+ sensor::items[0].tx=&sent;sensor::items[0].ack=false;sensor::LittleFS.full=true;
+ sensor::finish();assert(r.count()==1);
+ puts("PASS durable ACK, duplicate, corrupt ACK, interrupted rename, unsent RTC, backlog, expiry, full disk");
+ sensor::LittleFS=Disk{};gateway::LittleFS=Disk{};
+ sensor::items[0]={};sensor::done=false;sensor::waitUntil=secondsNow+60;
+ sensor::report=10;sensor::collect();
+ assert(sensor::total==1);
+ auto&pkt=sensor::items[0];pkt.tx=&sent;
+ Frame data;pkt.p.encode(data);
+ gateway::plans[0]={};response={};deliver(data);assert(!response.from);
+ Frame manifest;manifest.begin(REPORT_MANIFEST);
+ Identity{7,1,10,pkt.p.batch,pkt.p.id}.write(manifest);
+ manifest.put(1);manifest.put(0,2);manifest.put(1,2);manifest.put(1,2);manifest.put(0,2);deliver(manifest);
+ gateway::LittleFS.full=true;deliver(data);sensor::local.handleReceived(response);assert(!pkt.ack);
+ gateway::LittleFS.full=false;deliver(data);sensor::local.handleReceived(response);
+ assert(pkt.ack);sensor::finish();assert(!r.used&&sensor::LittleFS.files.empty());
+ assert(gateway::exported(7,1,19,true));assert(gateway::exported(7,1,19,false));
+ assert(!gateway::exported(7,1,18,false));
+ Frame end;end.begin(REPORT_END);end.put(10);end.put(1);end.put(1,2);deliver(end);
+ deliver(manifest);assert(!gateway::plans[0].expected);
+ sensor::done=false;sensor::registered=false;sensor::joinToken=41;
+ gateway::utc=1700000000;gateway::base=mono();gateway::commission=mono()+100;
+ v.joined=false;v.cfg.version=2;
+ Frame join;join.begin(JOIN_REQUEST);join.put(1);join.put(2);join.put(7);join.put(0x020717);
+ join.put(7,1);join.put(groups*per,2);join.put(70,1);join.put(41);deliver(join);
+ sensor::local.handleReceived(response);assert(v.joined&&r.cfg.version==2);
+ puts("PASS missing manifest, full journal, zero normal sensor Flash writes, receipt bitmap, replay, join config");
+}
