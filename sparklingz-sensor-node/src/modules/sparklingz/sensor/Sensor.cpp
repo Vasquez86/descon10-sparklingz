@@ -1,6 +1,7 @@
 #include "configuration.h"
 #ifdef SEEED_XIAO_S3
 #include "../common/App.h"
+#include "../common/UsbHost.h"
 #include "Board.h"
 namespace sz {
 RTC_NOINIT_ATTR static uint32_t memory[(sizeof(Retained) + 3) / 4];
@@ -339,10 +340,10 @@ static void boot() {
   serviceMode = !digitalRead(USER_BUTTON);
   // Allow enumeration on reset without delaying timer wakes.
   if (!serviceMode && esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_TIMER) {
-    delay(20); // HWCDC initially assumes a host until the first missing SOF ticks.
+    delay(20); // Let the USB bus status settle before choosing service mode.
     const uint32_t start = millis();
-    while (!HWCDC::isPlugged() && millis() - start < 1500) delay(10);
-    serviceMode = HWCDC::isPlugged();
+    while (!usbHostPresent() && millis() - start < 1500) delay(10);
+    serviceMode = usbHostPresent();
   }
   nvs.begin("sparkling", false);
   if constexpr (hasDivider) batteryGain = nvs.getUInt("gain", 1000000);
@@ -427,7 +428,7 @@ static void tick() {
   if (serviceMode) {
     usb();
     static uint32_t lastHost = 0;
-    if (HWCDC::isPlugged()) lastHost = millis();
+    if (usbHostPresent()) lastHost = millis();
     if (millis() - lastHost > 300000) {
       reschedule();
       sleepNow();
