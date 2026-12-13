@@ -38,6 +38,8 @@ Potvrda DA menja primarni kanal 0 i LoRa profil na EU_868 / MEDIUM_FAST, automat
 
 ### 3. Upari
 
+Za proveru bez upisa pokreni `python veza.py provera /dev/ttyACM0`. Prikazuju se postavke i dužina ključa. Posle podešavanja skripta ponovo otvara port i proverava upis.
+
 ```bash
 python veza.py upari /dev/ttyACM0
 ```

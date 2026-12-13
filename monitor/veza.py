@@ -8,6 +8,7 @@ import secrets
 import time
 
 import serial
+from meshtastic.mesh_interface import MeshInterface
 from meshtastic.serial_interface import SerialInterface
 from meshtastic.protobuf import config_pb2
 
@@ -21,20 +22,57 @@ def fingerprint(key):
     return hashlib.sha256(key).hexdigest()
 
 
-def master_key(node):
+def connect_master(port):
+    for attempt in range(3):
+        try:
+            return SerialInterface(devPath=port, timeout=30)
+        except (MeshInterface.MeshInterfaceError, OSError, TimeoutError):
+            if attempt == 2:
+                raise ValueError(f"Master ne odgovara na {port}. Proveri port, zatvori GUI i probaj ponovo.") from None
+            print("Čekam da master završi restart…")
+            time.sleep(4)
+
+
+def profile(node):
+    if not node.channels or node.localConfig is None:
+        raise ValueError("Nedostaje konfiguracija mastera. Proveri USB vezu.")
     radio = node.localConfig.lora
     ch = node.channels[0]
-    if not (radio.region == LORA.EU_868 and radio.use_preset
-            and radio.modem_preset == LORA.MEDIUM_FAST
-            and not radio.channel_num and not radio.override_frequency
-            and not radio.frequency_offset and ch.role == 1
-            and ch.settings.name == CHANNEL and len(ch.settings.psk) == 32
-            and any(ch.settings.psk)):
-        raise ValueError("Master nema očekivani kanal ili LoRa profil. Pokreni podesavanje.")
-    return bytes(ch.settings.psk)
+    return {
+        "region": (radio.region, LORA.EU_868),
+        "use_preset": (radio.use_preset, True),
+        "modem_preset": (radio.modem_preset, LORA.MEDIUM_FAST),
+        "channel_num": (radio.channel_num, 0),
+        "override_frequency": (radio.override_frequency, 0),
+        "frequency_offset": (radio.frequency_offset, 0),
+        "uloga kanala 0": (ch.role, 1),
+        "naziv kanala": (ch.settings.name, CHANNEL),
+        "dužina ključa u bajtovima": (len(ch.settings.psk), 32),
+        "ključ nije prazan": (any(ch.settings.psk), True),
+    }
+
+
+def master_key(node):
+    diff = [f"{name} = {value!r} (očekivano {expected!r})"
+            for name, (value, expected) in profile(node).items() if value != expected]
+    if diff:
+        raise ValueError("Master ima drugačije postavke\n" + "\n".join(diff))
+    return bytes(node.channels[0].settings.psk)
+
+
+def read_master(port, verbose=False):
+    radio = connect_master(port)
+    try:
+        if verbose:
+            for name, (value, _) in profile(radio.localNode).items():
+                print(f"{name} = {value!r}")
+        return master_key(radio.localNode)
+    finally:
+        radio.close()
 
 
 def configure(node):
+    profile(node)
     ch = node.channels[0]
     if ch.role != 1:
         raise ValueError("Primarni kanal mora biti na indeksu 0.")
@@ -55,6 +93,7 @@ def configure(node):
     node.writeChannel(0)
     node.writeConfig("lora")
     node.commitSettingsTransaction()
+    return bytes(ch.settings.psk)
 
 
 def exchange(dev, command, pattern):
@@ -81,18 +120,27 @@ def pair(dev, key):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["podesavanje", "upari"])
+    parser.add_argument("action", choices=["podesavanje", "upari", "provera"])
     parser.add_argument("port", help="USB port običnog Meshtastic mastera")
     args = parser.parse_args()
     if args.action == "podesavanje":
         if input("Menjam primarni kanal i radio na EU_868 / MEDIUM_FAST. Upiši DA za nastavak > ") != "DA":
             return
-    with SerialInterface(devPath=args.port, timeout=20) as master:
-        if args.action == "podesavanje":
-            configure(master.localNode)
-            print("Podešavanja poslata. Sačekaj restart, pa pokreni upari.")
-            return
-        key = master_key(master.localNode)
+        master = connect_master(args.port)
+        try:
+            expected = configure(master.localNode)
+        finally:
+            master.close()
+        print("Čekam restart i ponovo čitam postavke sa mastera…")
+        time.sleep(10)
+        if read_master(args.port) != expected:
+            raise ValueError("Master je vratio drugi ključ. Uparivanje je zaustavljeno.")
+        print("Postavke i ključ potvrđeni. Pokreni upari.")
+        return
+    key = read_master(args.port, verbose=args.action == "provera")
+    if args.action == "provera":
+        print("OK — master je spreman za uparivanje.")
+        return
     port = input("Priključi samo senzor, sačekaj 5 s i unesi port [/dev/ttyACM0] > ").strip()
     with serial.Serial(port or "/dev/ttyACM0", 115200, timeout=.25,
                        write_timeout=2, exclusive=True) as dev:
@@ -106,5 +154,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, TimeoutError) as exc:
+    except (OSError, ValueError, MeshInterface.MeshInterfaceError) as exc:
         raise SystemExit(str(exc))

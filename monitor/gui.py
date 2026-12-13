@@ -9,7 +9,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from pubsub import pub
-from veza import CONFIG, NAME, SerialInterface, master_key, fingerprint
+from veza import CONFIG, NAME, connect_master, master_key, fingerprint
 
 
 def decode(packet, cfg):
@@ -48,7 +48,7 @@ def listen(port, cfg, events, stop):
             stop.set()
 
     try:
-        with SerialInterface(devPath=port, timeout=20) as master:
+        with connect_master(port) as master:
             if fingerprint(master_key(master.localNode)) != cfg["channel"]:
                 raise ValueError("Promenjen ključ kanala. Ponovi uparivanje.")
             pub.subscribe(receive, "meshtastic.receive.text")
