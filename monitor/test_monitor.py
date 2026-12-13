@@ -37,13 +37,28 @@ class MonitorTests(unittest.TestCase):
         ch.settings.psk = bytes(range(32))
         ch.settings.uplink_enabled = True
         before = ch.SerializeToString()
-        self.assertEqual(veza.configure(node, radio_only=True), bytes(range(32)))
+        self.assertIsNone(veza.configure(node, radio_only=True))
         node.writeChannel.assert_not_called()
         node.beginSettingsTransaction.assert_not_called()
         node.commitSettingsTransaction.assert_not_called()
         node.writeConfig.assert_called_once_with("lora")
         self.assertEqual(ch.SerializeToString(), before)
         self.assertEqual(veza.master_key(node), bytes(range(32)))
+
+    @patch("veza.connect_master")
+    def test_radio_without_channel(self, connect):
+        node = connect.return_value.localNode
+        node.localConfig = localonly_pb2.LocalConfig()
+        node.channels = []
+        veza.configure(node, radio_only=True)
+        node.writeChannel.assert_not_called()
+        node.writeConfig.assert_called_once_with("lora")
+        veza.read_master("test", radio_only=True)
+        with self.assertRaises(ValueError):
+            veza.master_key(node)
+        node.localConfig.lora.region = 0
+        with self.assertRaisesRegex(ValueError, "region = 0"):
+            veza.read_master("test", radio_only=True)
 
     def test_setup(self):
         node = Mock()

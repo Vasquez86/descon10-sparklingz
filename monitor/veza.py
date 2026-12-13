@@ -33,11 +33,10 @@ def connect_master(port):
             time.sleep(4)
 
 
-def profile(node):
-    if not node.channels or node.localConfig is None:
+def radio_profile(node):
+    if node.localConfig is None:
         raise ValueError("Nedostaje konfiguracija mastera. Proveri USB vezu.")
     radio = node.localConfig.lora
-    ch = node.channels[0]
     return {
         "region": (radio.region, LORA.EU_868),
         "use_preset": (radio.use_preset, True),
@@ -45,6 +44,15 @@ def profile(node):
         "channel_num": (radio.channel_num, 0),
         "override_frequency": (radio.override_frequency, 0),
         "frequency_offset": (radio.frequency_offset, 0),
+    }
+
+
+def profile(node):
+    if not node.channels:
+        raise ValueError("Master nije poslao podatke o kanalima. Proveri USB vezu.")
+    ch = node.channels[0]
+    return {
+        **radio_profile(node),
         "uloga kanala 0": (ch.role, 1),
         "naziv kanala": (ch.settings.name, CHANNEL),
         "dužina ključa u bajtovima": (len(ch.settings.psk), 32),
@@ -52,17 +60,27 @@ def profile(node):
     }
 
 
-def master_key(node):
+def validate(settings):
     diff = [f"{name} = {value!r} (očekivano {expected!r})"
-            for name, (value, expected) in profile(node).items() if value != expected]
+            for name, (value, expected) in settings.items() if value != expected]
     if diff:
         raise ValueError("Master ima drugačije postavke\n" + "\n".join(diff))
+
+
+def master_key(node):
+    validate(profile(node))
     return bytes(node.channels[0].settings.psk)
 
 
-def read_master(port, verbose=False):
+def read_master(port, verbose=False, *, radio_only=False):
     radio = connect_master(port)
     try:
+        if radio_only:
+            settings = radio_profile(radio.localNode)
+            for name, (value, _) in settings.items():
+                print(f"{name} = {value!r}")
+            validate(settings)
+            return
         if verbose:
             for name, (value, _) in profile(radio.localNode).items():
                 print(f"{name} = {value!r}")
@@ -72,11 +90,20 @@ def read_master(port, verbose=False):
 
 
 def configure(node, *, radio_only=False):
-    profile(node)
-    ch = node.channels[0]
-    if ch.role != 1:
-        raise ValueError("Primarni kanal mora biti na indeksu 0.")
-    original_channel = ch.SerializeToString()
+    radio_profile(node)
+    channel_changed = False
+    if not radio_only:
+        profile(node)
+        ch = node.channels[0]
+        if ch.role != 1:
+            raise ValueError("Primarni kanal mora biti na indeksu 0.")
+        original_channel = ch.SerializeToString()
+        if ch.settings.name != CHANNEL or len(ch.settings.psk) != 32 or not any(ch.settings.psk):
+            ch.settings.psk = secrets.token_bytes(32)
+        ch.settings.name = CHANNEL
+        ch.settings.uplink_enabled = False
+        ch.settings.downlink_enabled = False
+        channel_changed = ch.SerializeToString() != original_channel
     radio = node.localConfig.lora
     original_radio = radio.SerializeToString()
     radio.region = LORA.EU_868
@@ -86,18 +113,6 @@ def configure(node, *, radio_only=False):
     radio.override_frequency = 0
     radio.frequency_offset = 0
     radio.override_duty_cycle = False
-    paired = (ch.settings.name == CHANNEL and len(ch.settings.psk) == 32
-              and any(ch.settings.psk))
-    if radio_only and not paired:
-        raise ValueError("Nedostaje kanal Sparklingz sa ključem. Pokreni podesavanje.")
-    if not radio_only:
-        if not paired:
-            ch.settings.psk = secrets.token_bytes(32)
-        ch.settings.name = CHANNEL
-        ch.settings.uplink_enabled = False
-        ch.settings.downlink_enabled = False
-
-    channel_changed = ch.SerializeToString() != original_channel
     if channel_changed:
         print("Upisujem primarni kanal.")
         node.writeChannel(0)
@@ -111,7 +126,7 @@ def configure(node, *, radio_only=False):
         node.writeConfig("lora")
     elif not channel_changed:
         print("Podešavanja već odgovaraju. Preskačem upis.")
-    return bytes(ch.settings.psk)
+    return None if radio_only else bytes(ch.settings.psk)
 
 
 def exchange(dev, command, pattern):
@@ -153,7 +168,11 @@ def main():
             master.close()
         print("Čekam da master bude spreman i ponovo čitam postavke…")
         time.sleep(10)
-        if read_master(args.port, verbose=radio_only) != expected:
+        if radio_only:
+            read_master(args.port, radio_only=True)
+            print("Radio potvrđen. Pokreni podesavanje za kanal Sparklingz.")
+            return
+        if read_master(args.port) != expected:
             raise ValueError("Master je vratio drugi ključ. Uparivanje je zaustavljeno.")
         print("Postavke i ključ potvrđeni. Pokreni upari.")
         return
