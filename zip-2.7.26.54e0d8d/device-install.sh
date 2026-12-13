@@ -7,10 +7,7 @@ MCU=""
 # Constants
 RESET_BAUD=1200
 FIRMWARE_OFFSET=0x00
-# Default littlefs* offset.
-OFFSET=0x300000
-# Default OTA Offset
-OTA_OFFSET=0x260000
+# OTA and LittleFS offsets are required from firmware metadata; no fallback.
 
 # Determine the correct esptool command to use
 if "$PYTHON" -m esptool version >/dev/null 2>&1; then
@@ -121,11 +118,17 @@ if [[ -f "$FILENAME" && "$FILENAME" == *.factory.bin ]]; then
         echo "Firmware metadata: ${METAFILE}"
         jq . "$METAFILE"
         # Extract relevant fields from metadata
-        if [[ $(jq -r '.part' "$METAFILE") != "null" ]]; then
-            OTA_OFFSET=$(jq -r '.part[] | select(.subtype == "ota_1") | .offset' "$METAFILE")
-            SPIFFS_OFFSET=$(jq -r '.part[] | select(.subtype == "spiffs") | .offset' "$METAFILE")
+        # Require exactly one valid hex offset per partition before touching flash.
+        if ! OTA_OFFSET=$(jq -er '[.part[] | select(.subtype == "ota_1") | .offset] | select(length == 1) | .[0] | select(type == "string") | select(test("^0[xX][0-9a-fA-F]+$"))' "$METAFILE") ||
+           ! SPIFFS_OFFSET=$(jq -er '[.part[] | select(.subtype == "spiffs") | .offset] | select(length == 1) | .[0] | select(type == "string") | select(test("^0[xX][0-9a-fA-F]+$"))' "$METAFILE"); then
+            echo "ERROR: Missing, ambiguous or invalid OTA/LittleFS partition offset in ${METAFILE}" >&2
+            exit 1
         fi
-        MCU=$(jq -r '.mcu' "$METAFILE")
+        if (( OTA_OFFSET <= FIRMWARE_OFFSET || SPIFFS_OFFSET <= FIRMWARE_OFFSET || OTA_OFFSET == SPIFFS_OFFSET || OTA_OFFSET % 4096 != 0 || SPIFFS_OFFSET % 4096 != 0 )); then
+            echo "ERROR: Invalid or overlapping partition start addresses in ${METAFILE}" >&2
+            exit 1
+        fi
+        MCU=$(jq -er '.mcu | select(type == "string" and length > 0)' "$METAFILE")
     else
         echo "ERROR: No metadata file found at ${METAFILE}"
         exit 1
@@ -154,9 +157,9 @@ if [[ -f "$FILENAME" && "$FILENAME" == *.factory.bin ]]; then
     $ESPTOOL_CMD ${ESPTOOL_ERASE_FLASH}
     $ESPTOOL_CMD ${ESPTOOL_WRITE_FLASH} $FIRMWARE_OFFSET "${FILENAME}"
     echo "Trying to flash ${OTAFILE} at offset ${OTA_OFFSET}"
-    $ESPTOOL_CMD ${ESPTOOL_WRITE_FLASH} $OTA_OFFSET "${OTAFILE}"
-    echo "Trying to flash ${SPIFFSFILE}, at offset ${OFFSET}"
-    $ESPTOOL_CMD ${ESPTOOL_WRITE_FLASH} $OFFSET "${SPIFFSFILE}"
+    $ESPTOOL_CMD ${ESPTOOL_WRITE_FLASH} "$OTA_OFFSET" "${OTAFILE}"
+    echo "Trying to flash ${SPIFFSFILE}, at offset ${SPIFFS_OFFSET}"
+    $ESPTOOL_CMD ${ESPTOOL_WRITE_FLASH} "$SPIFFS_OFFSET" "${SPIFFSFILE}"
 
 else
     show_help
