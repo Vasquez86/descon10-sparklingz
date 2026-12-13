@@ -38,6 +38,8 @@ python veza.py podesavanje /dev/ttyACM0
 
 Potvrda DA menja primarni kanal 0 i LoRa profil na EU_868 / MEDIUM_FAST, automatski izbor frekvencijskog slota, bez MQTT prosleđivanja na tom kanalu. Podrazumeva namenski prijemnik. Ako već postoji kanal Sparklingz sa 32-bajtnim ključem, zadržava taj ključ. Inače generiše slučajan ključ. Posle restarta proveri port i ostavi master priključen za početak narednog koraka.
 
+Ako je kanal Sparklingz već podešen, a region i modem_preset ostanu 0, pokreni `python veza.py radio /dev/ttyACM0`. Komanda ostavlja kanal i ključ netaknutim i proverava rezultat nakon ponovnog povezivanja.
+
 ### 3. Upari
 
 Za proveru bez upisa pokreni `python veza.py provera /dev/ttyACM0`. Prikazuju se postavke i dužina ključa. Posle podešavanja skripta ponovo otvara port i proverava upis.

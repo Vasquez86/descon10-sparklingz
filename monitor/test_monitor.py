@@ -28,6 +28,23 @@ class MonitorTests(unittest.TestCase):
         veza.configure(node)
         node._sendAdmin.assert_called_once()
 
+    def test_explicit_radio_preserves_channel_flags(self):
+        node = Mock()
+        node.localConfig = localonly_pb2.LocalConfig()
+        node.channels = [channel_pb2.Channel(role=1)]
+        ch = node.channels[0]
+        ch.settings.name = veza.CHANNEL
+        ch.settings.psk = bytes(range(32))
+        ch.settings.uplink_enabled = True
+        before = ch.SerializeToString()
+        self.assertEqual(veza.configure(node, radio_only=True), bytes(range(32)))
+        node.writeChannel.assert_not_called()
+        node.beginSettingsTransaction.assert_not_called()
+        node.commitSettingsTransaction.assert_not_called()
+        node.writeConfig.assert_called_once_with("lora")
+        self.assertEqual(ch.SerializeToString(), before)
+        self.assertEqual(veza.master_key(node), bytes(range(32)))
+
     def test_setup(self):
         node = Mock()
         node.localConfig = localonly_pb2.LocalConfig()
@@ -50,6 +67,7 @@ class MonitorTests(unittest.TestCase):
         node.channels = [channel_pb2.Channel(role=1)]
         key = veza.configure(node)
         node.localConfig.lora.channel_num = 3
+        sleep.reset_mock()
         connect.side_effect = [veza.MeshInterface.MeshInterfaceError("timeout"), master]
         with self.assertRaisesRegex(ValueError, "channel_num = 3") as error:
             veza.read_master("test")
