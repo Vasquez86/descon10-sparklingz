@@ -20,6 +20,9 @@ static Item items[28];
 static U total, freshCount, report, beginAt, joinToken, waitUntil, pace, step;
 static bool registered, done, detailsSent, serviceMode;
 static U resetChallenge;
+static bool monitorMode;
+static Tx *monitorTx;
+static constexpr char monitorName[] = "SZ-SENZOR-01";
 static U now() { return rtc.utc(mono()); }
 static U freshGen() {
   U old = nvs.getUInt("gen", 0);
@@ -54,6 +57,15 @@ static void sample() {
   if (!(s.flags & 8) && s.battery < rtc.cfg.low)
     s.flags |= 16;
   rtc.inhibit = batteryBlocksRadio(s, rtc.cfg.critical);
+  // Live text feed retains the latest six measurements only. The normal
+  // acknowledged path continues to use its own packet/backlog policy.
+  if (monitorMode && rtc.count() == 6) {
+    static_assert(per >= 6, "six samples per text report");
+    auto &p = rtc.packets[0];
+    memmove(p.samples, p.samples + 1, 5 * sizeof(Sample));
+    memmove(p.captured, p.captured + 1, 5 * sizeof(p.captured[0]));
+    --p.size;
+  }
   rtc.append(s, mono());
   rtc.nextSample = next(t, rtc.cfg.epoch, rtc.cfg.sample * (rtc.low ? 2 : 1));
 }
@@ -84,6 +96,12 @@ static void sync(U t) {
   }
 }
 static void command(char *line) {
+  if (!strncmp(line, "MONITOR ", 8)) {
+    B key[32];
+    if (parseKey(line + 8, key) && nvs.putBytes("monitor", key, 32) == 32)
+      Serial.printf("@SZ MONITOR %s !%08x\n", monitorName, unsigned(me()));
+    return;
+  }
   if (!strcmp(line, "REGISTRATION")) {
     Serial.printf("@SZ REGISTERED %u PEER %u VERSION %u\n", registered,
                   secret.peer, rtc.cfg.version);
@@ -103,6 +121,7 @@ static void command(char *line) {
     if (match) {
       nvs.remove("cfg");
       nvs.remove("identity");
+      nvs.remove("monitor");
       nvs.remove("gain");
       registered = false;
       Serial.println("@SZ UNPAIRED");
@@ -173,6 +192,7 @@ static void command(char *line) {
       parseKey(strtok(nullptr, " "), v.key) && memcmp(v.key, v.channel, 32) &&
       nvs.putBytes("identity", &v, sizeof v) == sizeof v) {
     nvs.remove("cfg");
+    nvs.remove("monitor");
     Serial.println("@SZ OK");
   }
 }
@@ -271,7 +291,7 @@ static void finish() {
 ProcessMessage Link::handleReceived(const meshtastic_MeshPacket &mp) {
   auto &b = mp.decoded.payload;
   Frame f;
-  if (!armed || done || mono() >= waitUntil || mp.from != secret.peer ||
+  if (monitorMode || !armed || done || mono() >= waitUntil || mp.from != secret.peer ||
       (mp.to != me() && mp.to != 0xffffffff) ||
       !f.open(b.bytes, b.size, secret.key, mp.from, me()))
     return ProcessMessage::CONTINUE;
@@ -365,7 +385,16 @@ static void boot() {
   budget = &rtc.duty;
   target = rtc.cfg.duty;
   registered = nvs.getBytesLength("cfg") == sizeof(Config) && rtc.cfg.valid();
-  armed = loadSecret() && !serviceMode && rtc.generation;
+  monitorMode = nvs.getBytesLength("monitor") == 32 &&
+                nvs.getBytes("monitor", secret.channel, 32) == 32;
+  if (monitorMode) {
+    rtc.cfg = Config{};
+    target = rtc.cfg.duty;
+    registered = true; // No application-level JOIN on a vanilla receiver.
+    if (!rtc.nextReport)
+      rtc.nextReport = next(now(), 0, rtc.cfg.report);
+  }
+  armed = (monitorMode || loadSecret()) && !serviceMode && rtc.generation;
   if (serviceMode) {
     gpio_deep_sleep_hold_dis();
     gpio_hold_dis(GPIO_NUM_41);
@@ -423,6 +452,29 @@ static void boot() {
     rtc.joinAfter = mono() + rtc.backoff + esp_random() % rtc.backoff;
   }
 }
+static void monitorTick() {
+  if (mono() >= deadline || rtc.inhibit ||
+      (monitorTx && monitorTx->state >= 4)) {
+    sleepNow();
+    return;
+  }
+  if (monitorTx || mono() < beginAt)
+    return;
+  char line[limit + 1];
+  int pos = snprintf(line, sizeof line, "%s #%u", monitorName, unsigned(report));
+  const auto &packet = rtc.packets[0];
+  for (int i = 0; i < packet.size; ++i) {
+    const auto &s = packet.samples[i];
+    if (pos < 0 || size_t(pos) >= sizeof line)
+      return;
+    int n = snprintf(line + pos, sizeof line - pos, " %u,%u,%d,%u",
+                     s.cap, s.res, s.temp, s.flags);
+    if (n < 0 || size_t(n) >= sizeof line - pos)
+      return;
+    pos += n;
+  }
+  monitorTx = linker->text(line);
+}
 static void tick() {
   if (serviceMode) {
     usb();
@@ -440,6 +492,10 @@ static void tick() {
   }
   if (now() >= rtc.nextSample)
     sample();
+  if (monitorMode) {
+    monitorTick();
+    return;
+  }
   if (rtc.inhibit) {
     deadline = mono();
     finish();

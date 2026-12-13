@@ -39,7 +39,7 @@ struct Sample {
   B battery, flags;
 };
 struct Config {
-  U version = 1, epoch = 0, sample = 60, start = 0, report = 900, offset = 0,
+  U version = 1, epoch = 0, sample = 10, start = 0, report = 60, offset = 0,
     slot = 25, window = 60, utc = 0;
   B low = 10;
   W critical = 3300, duty = 50;

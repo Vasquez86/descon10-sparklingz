@@ -1,0 +1,63 @@
+# Sparklingz pregled preko običnog Meshtastic čvora
+
+Senzor XIAO ESP32-S3 + Wio-SX1262 šalje direktnu tekstualnu poruku na privatnom primarnom kanalu Sparklingz. Prijemnik ostaje na originalnom Meshtastic firmware-u. Koristi samo tamo gde je EU_868 dozvoljen. Obe ploče moraju imati odgovarajuće antene. Ploče isključi pre montaže.
+
+## Linux
+
+Iz korena repozitorijuma na grani sparklingz-v1.3 pokreni
+
+```bash
+cd monitor
+sudo apt install python3-venv python3-tk
+python3 -m venv ~/sz-monitor
+source ~/sz-monitor/bin/activate
+python -m pip install -r requirements.txt 'esptool>=5,<6'
+python gui.py --demo
+```
+
+Zatvori demo. U nastavku priključuj po jednu ploču. Posle svake promene proveri port pomoću `python -m serial.tools.list_ports -v`. Zatvori drugi monitor, Web Flasher i Meshtastic CLI. Ako Linux javlja error -71 i ne dobiješ port, najpre treba rešiti USB vezu.
+
+### 1. Ažuriraj samo senzorsku ploču
+
+Ovaj fajl je za postojeći Sparklingz senzor sa aktivnim app0 na 0x10000. Za praznu ploču potrebna je kompletna instalacija. Drži B na XIAO dok priključuješ kabl, zatim otpusti. Ne briši fleš.
+
+```bash
+sha256sum -c SHA256SUMS
+python -m esptool --chip esp32s3 --port /dev/ttyACM0 --baud 460800 write-flash 0x10000 sparklingz-sensor.app.bin
+```
+
+Odspoji senzor. Sačuvaj postojeća podešavanja prijemnika ako ih želiš kasnije vratiti.
+
+### 2. Priključi samo običan Meshtastic master
+
+```bash
+python veza.py podesavanje /dev/ttyACM0
+```
+
+Potvrda DA menja primarni kanal 0 i LoRa profil na EU_868 / MEDIUM_FAST, automatski izbor frekvencijskog slota, bez MQTT prosleđivanja na tom kanalu. Podrazumeva namenski prijemnik. Ako već postoji kanal Sparklingz sa 32-bajtnim ključem, zadržava taj ključ. Inače generiše slučajan ključ. Posle restarta proveri port i ostavi master priključen za početak narednog koraka.
+
+### 3. Upari
+
+```bash
+python veza.py upari /dev/ttyACM0
+```
+
+Skripta učitava stvarne postavke mastera. Tek kad ispiše zahtev za port senzora, odspoji master i priključi senzor bez držanja BOOT. Sačekaj pet sekundi i potvrdi port. Skripta proverava ID preko !STATUS i šalje ključ lokalno komandom !MONITOR. Koristi pouzdan računar. Ne objavljuj ključ. U ~/.config/sparklingz/monitor.json čuvaju se samo ime, ID i otisak ključa. Za zamenu senzora ponovi uparivanje.
+
+### 4. Pokreni prijem
+
+Odspoji senzor i pokreni ga na USB punjaču bez prenosa podataka. Uz računar se pri resetu aktivira servisni režim koji pauzira slanje. Merenje baterije ostaje isključeno. Priključi master na računar.
+
+```bash
+python gui.py --port /dev/ttyACM0
+```
+
+Posle hladnog starta senzora radio-predaja je blokirana 61 minut. Ostavi ga neprekidno uključenog, prva predaja se očekuje oko 61–62. minuta ako postoje uslovi za slanje. Zatim se na svakih 60 s šalje do šest najnovijih uzoraka merenih na 10 s. GUI uživo čuva poslednjih 500 primljenih poruka u memoriji. Klik na poruku prikazuje uzorke po redosledu. Vreme je lokalno vreme prijema na računaru. Ako se USB prekine, ponovo pokreni GUI.
+
+Primer skraćene poruke je `SZ-SENZOR-01 #3 2030,1280,2310,40`. Redom se prenose dva sirova ADC očitavanja, temperatura u stotinkama °C i zastavice. Bitovi 1, 2 i 4 označavaju neispravna očitavanja pojedinačnih senzora, 8 nedostupnu bateriju i 32 nesinhronizovan sat. Nepovezani analogni ulazi mogu pokazivati nasumične vrednosti.
+
+Ime je oznaka u poruci. U Meshtastic listi čvorova može se videti samo ID. GUI proverava kanal, ID pošiljaoca, oznaku i format. Filter nije kriptografski dokaz identiteta. Svako ko ima ključ kanala može čitati poruke. Režim uživo nema Sparklingz ACK, arhiviranje ni naknadnu isporuku propuštenih merenja. Ponovni uspešan !PROVISION za namenski Sparklingz master isključuje ovaj režim nakon restarta. U tom protokolu ranije sačuvane konfiguracije ostaju na snazi. Podrazumevani intervali za nove konfiguracije su 10/60 s i uz slot od 25 s staju dva podrazumevana slota u minut.
+
+## Testovi
+
+`python -m unittest -v` proverava podešavanje, uparivanje, filter i dekodiranje Meshtastic paketa bez fizičkog radija. `python test_firmware.py` koristi g++ i libssl-dev za simulaciju uzorkovanja i formiranja poruka.

@@ -82,12 +82,24 @@ public:
     auto p = allocDataPacket();
     if (!p)
       return nullptr;
-    p->to = broadcast ? 0xffffffff : dest;
+    return enqueue(p, broadcast ? 0xffffffff : dest, f.data, f.n);
+  }
+  Tx *text(const char *line) {
+    if (!armed || strlen(line) > limit)
+      return nullptr;
+    auto p = allocDataPacket();
+    if (!p)
+      return nullptr;
+    p->decoded.portnum = meshtastic_PortNum_TEXT_MESSAGE_APP;
+    return enqueue(p, 0xffffffff, reinterpret_cast<const B *>(line), strlen(line));
+  }
+  Tx *enqueue(meshtastic_MeshPacket *p, U dest, const B *data, size_t size) {
+    p->to = dest;
     p->channel = channels.getPrimaryIndex();
     p->want_ack = false;
     p->hop_limit = 0;
-    p->decoded.payload.size = f.n;
-    memcpy(p->decoded.payload.bytes, f.data, f.n);
+    p->decoded.payload.size = size;
+    memcpy(p->decoded.payload.bytes, data, size);
     Tx *slot = nullptr;
     portENTER_CRITICAL(&mux);
     for (auto &t : tx)
