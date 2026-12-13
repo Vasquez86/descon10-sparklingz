@@ -76,7 +76,9 @@ def configure(node):
     ch = node.channels[0]
     if ch.role != 1:
         raise ValueError("Primarni kanal mora biti na indeksu 0.")
+    original_channel = ch.SerializeToString()
     radio = node.localConfig.lora
+    original_radio = radio.SerializeToString()
     radio.region = LORA.EU_868
     radio.use_preset = True
     radio.modem_preset = LORA.MEDIUM_FAST
@@ -89,10 +91,20 @@ def configure(node):
     ch.settings.name = CHANNEL
     ch.settings.uplink_enabled = False
     ch.settings.downlink_enabled = False
-    node.beginSettingsTransaction()
-    node.writeChannel(0)
-    node.writeConfig("lora")
-    node.commitSettingsTransaction()
+    if ch.SerializeToString() != original_channel:
+        # Keep a fresh channel and its radio profile together on first setup.
+        node.beginSettingsTransaction()
+        node.writeChannel(0)
+        node.writeConfig("lora")
+        node.commitSettingsTransaction()
+    elif radio.SerializeToString() != original_radio:
+        # A previous setup may have persisted only the channel. A standalone
+        # LoRa write triggers the firmware's own save and reboot.
+        print("Kanal i ključ ostaju isti. Upisujem samo LoRa podešavanja.")
+        node.ensureSessionKey()
+        node.writeConfig("lora")
+    else:
+        print("Podešavanja već odgovaraju. Preskačem upis.")
     return bytes(ch.settings.psk)
 
 
@@ -131,7 +143,7 @@ def main():
             expected = configure(master.localNode)
         finally:
             master.close()
-        print("Čekam restart i ponovo čitam postavke sa mastera…")
+        print("Čekam da master bude spreman i ponovo čitam postavke…")
         time.sleep(10)
         if read_master(args.port) != expected:
             raise ValueError("Master je vratio drugi ključ. Uparivanje je zaustavljeno.")

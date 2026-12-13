@@ -6,6 +6,28 @@ import veza
 
 
 class MonitorTests(unittest.TestCase):
+    def test_partial_setup_repairs_only_lora(self):
+        from meshtastic.node import Node
+        iface = Mock()
+        node = iface.localNode = Node(iface, 123)
+        node.ensureSessionKey = Mock()
+        node._sendAdmin = Mock()
+        node.localConfig = localonly_pb2.LocalConfig()
+        node.localConfig.lora.use_preset = True
+        node.localConfig.lora.hop_limit = 3
+        node.channels = [channel_pb2.Channel(role=1)]
+        ch = node.channels[0]
+        ch.settings.name = veza.CHANNEL
+        ch.settings.psk = bytes(range(32))
+        original = ch.SerializeToString()
+        self.assertEqual(veza.configure(node), bytes(range(32)))
+        self.assertEqual(ch.SerializeToString(), original)
+        node._sendAdmin.assert_called_once()
+        sent = node._sendAdmin.call_args.args[0].set_config.lora
+        self.assertEqual((sent.region, sent.modem_preset, sent.hop_limit), (3, 4, 3))
+        veza.configure(node)
+        node._sendAdmin.assert_called_once()
+
     def test_setup(self):
         node = Mock()
         node.localConfig = localonly_pb2.LocalConfig()
