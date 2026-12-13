@@ -2,9 +2,33 @@
 
 Senzor XIAO ESP32-S3 + Wio-SX1262 šalje direktnu tekstualnu poruku na privatnom primarnom kanalu Sparklingz. Prijemnik ostaje na originalnom Meshtastic firmware-u. Koristi samo tamo gde je EU_868 dozvoljen. Obe ploče moraju imati odgovarajuće antene. Ploče isključi pre montaže.
 
+## Dashboard za celu mrežu
+
+Na Linuxu instaliraj python3-tk i u aktiviranom virtuelnom okruženju iz foldera `monitor` pokreni
+
+```bash
+python -m pip install -r requirements-dashboard.txt
+python dashboard.py --demo
+```
+
+Demo koristi tri simulirana noda, izmišljene parametre zemljišta i zasebnu bazu u memoriji. Za prijem zatvori demo, stari GUI i sve što koristi isti port. Upari svaki senzor sa istim masterom preko `veza.py upari` po uputstvu ispod. Već uparene uređaje ne moraš ponovo podešavati. Priključi master i izaberi jednu komandu.
+
+```bash
+python dashboard.py --port /dev/ttyACM0
+python dashboard.py --port /dev/ttyACM0 --soil-dir "/putanja/do/raspakovanih/podataka"
+```
+
+Poslednji upareni ID se vidi odmah. Ostali nodovi se dodaju po prijemu ispravne poruke SZ-SENZOR-01 na primarnom kanalu. ID je Meshtastic adresa pošiljaoca. Svako sa ključem može poslati takvu poruku. Istorija i postavke se čuvaju lokalno u `~/.config/sparklingz/network-*.sqlite3` odvojeno po ključu. Bez prijema nema novih merenja. Tačan trenutak uzorkovanja nedostaje u paketu. Vreme poslednjeg uzorka procenjujemo iz rxTime ili sata računara, prethodne unazad po periodi. Promena periode u GUI utiče samo na buduće pakete, firmware i dalje koristi 10 s i šalje na 60 s.
+
+1. Izaberi red, upiši GPS ili klikni na mapu, unesi dubinu 0–200 cm i sačuvaj. OpenStreetMap zahteva internet i dobija zahteve za pločice prikazanog područja. Bez interneta koristi ručni unos. Prosek uz pin obuhvata konačne pritiske u poslednjih 60 minuta bez obzira na trajanje grafikona.
+2. Grafik 1/CAP prikazuje recipročnu vrednost sirovog ADC očitavanja. Nula i greška CAP daju prekid. Bez priključenih sondi ADC može plutati. Ostavi kalibraciju praznu tokom testa veze.
+3. Za pritisak unesi dve izmerene vrednosti CAP i odgovarajuće poznate zapreminske vlage u procentima, kao i standardnu devijaciju vlage u procentnim poenima (2 znači 0,02 m³/m³). Program linearno interpolira vlagu po 1/CAP samo između unetih tačaka. Ovo je jednostavna kalibracija po sondi. Za regresiju sa otporom i temperaturom potrebni su referentni uzorci. Promena lokacije, dubine ili kalibracije ponovo računa i staru istoriju istog ID-a.
+4. Za `--soil-dir` izaberi koren EU-SoilHydroGrids sa MRC, FC i WP GeoTIFF slojevima. Vidi nazive i redosled kanala u `soil_hydraulics.py`. Proveri faktore pre korišćenja stvarnih podataka. Klasa pretpostavlja 0,0001 za MRC i 0,01 za FC/WP. Rasteri nisu deo repozitorijuma.
+5. Proračun uvek koristi `interpolate=True`. Linije FC i WP su pritisci na istoj van Genuchten krivoj. Osenčeni opseg je transformacija vlage ±1σ, bez greške samih mapa. Neograničeni pritisci se izostavljaju sa grafika i iz proseka.
+
 ## Linux
 
-Iz korena repozitorijuma na grani sparklingz-v1.3 pokreni
+Iz korena repozitorijuma na grani main pokreni
 
 ```bash
 cd monitor

@@ -35,10 +35,10 @@ def decode(packet, cfg):
             packet.get("rxRssi", "—"), packet.get("rxSnr", "—"), text), rows
 
 
-def listen(port, cfg, events, stop):
+def listen(port, cfg, events, stop, decoder=decode):
     def receive(packet, interface):
         if interface is master:
-            message = decode(packet, cfg)
+            message = decoder(packet, cfg)
             if message:
                 events.put(message)
 
