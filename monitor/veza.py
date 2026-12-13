@@ -71,7 +71,7 @@ def read_master(port, verbose=False):
         radio.close()
 
 
-def configure(node):
+def configure(node, *, radio_only=False):
     profile(node)
     ch = node.channels[0]
     if ch.role != 1:
@@ -86,24 +86,30 @@ def configure(node):
     radio.override_frequency = 0
     radio.frequency_offset = 0
     radio.override_duty_cycle = False
-    if ch.settings.name != CHANNEL or len(ch.settings.psk) != 32 or not any(ch.settings.psk):
-        ch.settings.psk = secrets.token_bytes(32)
-    ch.settings.name = CHANNEL
-    ch.settings.uplink_enabled = False
-    ch.settings.downlink_enabled = False
-    if ch.SerializeToString() != original_channel:
-        # Keep a fresh channel and its radio profile together on first setup.
-        node.beginSettingsTransaction()
+    paired = (ch.settings.name == CHANNEL and len(ch.settings.psk) == 32
+              and any(ch.settings.psk))
+    if radio_only and not paired:
+        raise ValueError("Nedostaje kanal Sparklingz sa ključem. Pokreni podesavanje.")
+    if not radio_only:
+        if not paired:
+            ch.settings.psk = secrets.token_bytes(32)
+        ch.settings.name = CHANNEL
+        ch.settings.uplink_enabled = False
+        ch.settings.downlink_enabled = False
+
+    channel_changed = ch.SerializeToString() != original_channel
+    if channel_changed:
+        print("Upisujem primarni kanal.")
         node.writeChannel(0)
+        time.sleep(1)
+    if radio.SerializeToString() != original_radio:
+        if not channel_changed:
+            print("Kanal i ključ ostaju isti. Upisujem samo LoRa podešavanja.")
+            node.ensureSessionKey()
+        # Send LoRa separately and last: this write can restart the master.
+        print("LoRa upis EU_868 (3), MEDIUM_FAST (4)")
         node.writeConfig("lora")
-        node.commitSettingsTransaction()
-    elif radio.SerializeToString() != original_radio:
-        # A previous setup may have persisted only the channel. A standalone
-        # LoRa write triggers the firmware's own save and reboot.
-        print("Kanal i ključ ostaju isti. Upisujem samo LoRa podešavanja.")
-        node.ensureSessionKey()
-        node.writeConfig("lora")
-    else:
+    elif not channel_changed:
         print("Podešavanja već odgovaraju. Preskačem upis.")
     return bytes(ch.settings.psk)
 
@@ -132,20 +138,22 @@ def pair(dev, key):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["podesavanje", "upari", "provera"])
+    parser.add_argument("action", choices=["podesavanje", "radio", "upari", "provera"])
     parser.add_argument("port", help="USB port običnog Meshtastic mastera")
     args = parser.parse_args()
-    if args.action == "podesavanje":
-        if input("Menjam primarni kanal i radio na EU_868 / MEDIUM_FAST. Upiši DA za nastavak > ") != "DA":
+    if args.action in ("podesavanje", "radio"):
+        radio_only = args.action == "radio"
+        what = "samo radio" if radio_only else "primarni kanal i radio"
+        if input(f"Menjam {what} na EU_868 / MEDIUM_FAST. Upiši DA za nastavak > ") != "DA":
             return
         master = connect_master(args.port)
         try:
-            expected = configure(master.localNode)
+            expected = configure(master.localNode, radio_only=radio_only)
         finally:
             master.close()
         print("Čekam da master bude spreman i ponovo čitam postavke…")
         time.sleep(10)
-        if read_master(args.port) != expected:
+        if read_master(args.port, verbose=radio_only) != expected:
             raise ValueError("Master je vratio drugi ključ. Uparivanje je zaustavljeno.")
         print("Postavke i ključ potvrđeni. Pokreni upari.")
         return
