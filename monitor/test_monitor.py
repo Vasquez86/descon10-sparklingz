@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from meshtastic.protobuf import channel_pb2, localonly_pb2
 import gui
 import veza
@@ -18,6 +18,24 @@ class MonitorTests(unittest.TestCase):
         node.localConfig.lora.channel_num = 2
         with self.assertRaises(ValueError):
             veza.master_key(node)
+
+    @patch("veza.time.sleep")
+    @patch("veza.SerialInterface")
+    def test_restart_and_diagnostics(self, connect, sleep):
+        master = Mock()
+        node = master.localNode
+        node.localConfig = localonly_pb2.LocalConfig()
+        node.channels = [channel_pb2.Channel(role=1)]
+        key = veza.configure(node)
+        node.localConfig.lora.channel_num = 3
+        connect.side_effect = [veza.MeshInterface.MeshInterfaceError("timeout"), master]
+        with self.assertRaisesRegex(ValueError, "channel_num = 3") as error:
+            veza.read_master("test")
+        self.assertNotIn(key.hex(), str(error.exception))
+        self.assertNotIn(repr(key), str(error.exception))
+        self.assertEqual(connect.call_count, 2)
+        master.close.assert_called_once()
+        sleep.assert_called_once()
 
     def test_pair(self):
         port = Mock()
