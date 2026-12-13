@@ -208,6 +208,11 @@ static void waitEnterSleep(bool skipPreflight = false)
 
 void doDeepSleep(uint32_t msecToWake, bool skipPreflight = false, bool skipSaveNodeDb = false)
 {
+#ifdef SEEED_XIAO_S3
+    // Only the Sparklingz sensor scheduler may enter deep sleep directly.
+    LOG_WARN("[SPARKLINGZ] Ignoring upstream deep sleep request");
+    return;
+#endif
     if (INCLUDE_vTaskSuspend && (msecToWake == portMAX_DELAY)) {
         LOG_INFO("Enter deep sleep forever");
     } else {
@@ -377,6 +382,10 @@ void doDeepSleep(uint32_t msecToWake, bool skipPreflight = false, bool skipSaveN
  */
 esp_sleep_wakeup_cause_t doLightSleep(uint64_t sleepMsec) // FIXME, use a more reasonable default
 {
+#ifdef SEEED_XIAO_S3
+    LOG_WARN("[SPARKLINGZ] Ignoring upstream light sleep request");
+    return ESP_SLEEP_WAKEUP_UNDEFINED;
+#endif
     // LOG_DEBUG("Enter light sleep");
 
     // LORA_DIO1 is an extended IO pin. Setting it as a wake-up pin will cause problems, such as the indicator device not entering

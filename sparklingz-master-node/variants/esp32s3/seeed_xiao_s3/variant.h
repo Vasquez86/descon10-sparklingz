@@ -49,6 +49,8 @@ L76K GPS Module Information : https://www.seeedstudio.com/L76K-GNSS-Module-for-S
 #define MESHTASTIC_EXCLUDE_NODEINFO 1
 #define MESHTASTIC_EXCLUDE_REMOTEHARDWARE 1
 #define MESHTASTIC_EXCLUDE_SERIAL 1
+// Sparklingz owns all autonomous sleep decisions; do not run the stock power FSM.
+#define MESHTASTIC_EXCLUDE_POWER_FSM 1
 // XIAO S3 LORA module
 #define USE_SX1262
 

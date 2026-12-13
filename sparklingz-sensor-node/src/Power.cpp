@@ -779,6 +779,10 @@ void Power::reboot()
 
 void Power::shutdown()
 {
+#ifdef SEEED_XIAO_S3
+    LOG_WARN("[SPARKLINGZ] Ignoring upstream shutdown request");
+    return;
+#endif
 
 #if HAS_SCREEN
     if (screen) {

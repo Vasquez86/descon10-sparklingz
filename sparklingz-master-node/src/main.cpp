@@ -305,23 +305,48 @@ void printInfo()
     LOG_INFO("S:B:%d,%s,%s,%s", HW_VENDOR, optstr(APP_VERSION), optstr(APP_ENV), optstr(APP_REPO));
 }
 #ifndef PIO_UNIT_TESTING
+#ifdef SEEED_XIAO_S3
+#include "modules/sparklingz/common/UsbHost.h"
+#include <esp_attr.h>
+#include <esp_system.h>
+#include <esp_sleep.h>
+
+// Retain the last reached stage across software/watchdog resets. Never use it
+// to make scheduling or storage decisions.
+RTC_NOINIT_ATTR static uint32_t szBootMagic;
+RTC_NOINIT_ATTR static uint32_t szLastStage;
+static uint32_t szPreviousStage;
+static bool szUsbStarted;
+static bool szTimerWake;
+
+static void szBootMark(uint32_t stage, const char *label)
+{
+    szLastStage = stage;
+    if (szUsbStarted && sz::usbHostPresent())
+        Serial.printf("[SPARKLINGZ][BOOT][%02lu] %s\n", (unsigned long)stage, label);
+}
+#endif
+
 void setup() {
 #ifdef SEEED_XIAO_S3
-#ifdef SPARKLINGZ_USB0_TEST
     static_assert(ARDUINO_USB_MODE == 0 && ARDUINO_USB_CDC_ON_BOOT,
-                  "TinyUSB CDC required for USB0 test");
-#else
-    static_assert(ARDUINO_USB_MODE == 1 && ARDUINO_USB_CDC_ON_BOOT,
-                  "Hardware CDC required");
-#endif
-    Serial.begin(115200);
-    consoleInit();
-    extern void szBoot();
-    szBoot();
+                  "Sparklingz requires TinyUSB CDC, matching the stable XIAO variant");
+    szTimerWake = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER;
+    szPreviousStage = (szBootMagic == 0x535a424f && esp_reset_reason() != ESP_RST_POWERON)
+                          ? szLastStage : UINT32_MAX;
+    szBootMagic = 0x535a424f;
+    szBootMark(0, "CPU START");
+    if (!szTimerWake) {
+        pinMode(48, OUTPUT);
+        digitalWrite(48, HIGH); // Boot in progress, not a claim of USB readiness.
+    }
 #endif
 
     // initialize power HAL layer as early as possible
     powerHAL_init();
+#ifdef SEEED_XIAO_S3
+    szBootMark(1, "POWER HAL OK");
+#endif
 
 #ifdef LED_POWER
     pinMode(LED_POWER, OUTPUT);
@@ -334,6 +359,9 @@ void setup() {
 
     // Defined in variant.cpp for early init code
     earlyInitVariant();
+#ifdef SEEED_XIAO_S3
+    szBootMark(2, "VARIANT INIT OK");
+#endif
 
 #if defined(PIN_POWER_EN)
     pinMode(PIN_POWER_EN, OUTPUT);
@@ -372,7 +400,21 @@ void setup() {
     SEGGER_RTT_ConfigUpBuffer(SEGGER_STDOUT_CH, NULL, NULL, buflen, mode);
 #endif
 
-#if defined(DEBUG_PORT) && !defined(SEEED_XIAO_S3)
+#ifdef SEEED_XIAO_S3
+    Serial.begin(115200);
+    consoleInit(); // Keep upstream console initialization order; input is reserved for Sparklingz.
+    szUsbStarted = true;
+    szBootMark(3, "USB INIT");
+    if (!szTimerWake) {
+        const uint32_t started = millis();
+        while (!sz::usbHostPresent() && millis() - started < 8000)
+            delay(20);
+    }
+    if (sz::usbHostPresent())
+        Serial.printf("[SPARKLINGZ][BOOT] reset=%d previousStage=%lu timerWake=%d\n",
+                      (int)esp_reset_reason(), (unsigned long)szPreviousStage, (int)szTimerWake);
+    szBootMark(4, sz::usbHostPresent() ? "USB HOST DETECTED" : "USB HOST NOT DETECTED");
+#elif defined(DEBUG_PORT)
     consoleInit();
 #endif
 
@@ -468,10 +510,16 @@ void setup() {
     delay(PERIPHERAL_WARMUP_MS);
 #endif
     initSPI();
+#ifdef SEEED_XIAO_S3
+    szBootMark(5, "SPI INIT OK");
+#endif
 
     OSThread::setup();
 
     fsInit();
+#ifdef SEEED_XIAO_S3
+    szBootMark(6, LittleFS.totalBytes() > 0 ? "LITTLEFS OK" : "LITTLEFS UNAVAILABLE (no autoformat)");
+#endif
 
 #if !MESHTASTIC_EXCLUDE_I2C
 #if defined(I2C_SDA1) && defined(ARCH_RP2040)
@@ -703,6 +751,14 @@ void setup() {
 
 #ifdef ARCH_ESP32
     esp32Setup();
+#ifdef SEEED_XIAO_S3
+    szBootMark(7, "ESP32 SETUP OK");
+#endif
+#ifdef SEEED_XIAO_S3
+    extern void szBoot();
+    szBoot(); // NVS and role initialization after the standard ESP32 setup.
+    szBootMark(8, "MASTER ROLE INIT RETURNED");
+#endif
 #endif
 
 #ifdef ARCH_NRF52
@@ -716,6 +772,9 @@ void setup() {
     // We do this as early as possible because this loads preferences from flash
     // but we need to do this after main cpu init (esp32setup), because we need the random seed set
     nodeDB = new NodeDB;
+#ifdef SEEED_XIAO_S3
+    szBootMark(9, "NODE DB OK");
+#endif
 #ifdef SEEED_XIAO_S3
     extern void szNetwork();
     szNetwork();
@@ -972,7 +1031,13 @@ void setup() {
 #endif
 #endif
 
+    #ifdef SEEED_XIAO_S3
+    szBootMark(10, "LORA INIT START");
+#endif
     auto rIf = initLoRa();
+#ifdef SEEED_XIAO_S3
+    szBootMark(11, rIf ? "LORA INIT OK" : "LORA NOT DETECTED");
+#endif
 
     lateInitVariant(); // Do board specific init (see extra_variants/README.md for documentation)
 
@@ -1030,8 +1095,13 @@ void setup() {
     }
 
     // This must be _after_ service.init because we need our preferences loaded from flash to have proper timeout values
-    PowerFSM_setup(); // we will transition to ON in a couple of seconds, FIXME, only do this for cold boots, not waking from SDS
+#if !MESHTASTIC_EXCLUDE_POWER_FSM
+    PowerFSM_setup(); // stock targets retain their power policy
     powerFSMthread = new PowerFSMThread();
+#endif
+#ifdef SEEED_XIAO_S3
+    szBootMark(12, "ROUTER INIT COMPLETE; STOCK POWER FSM DISABLED");
+#endif
 
 #if !HAS_TFT
     setCPUFast(false); // 80MHz is fine for our slow peripherals
@@ -1044,6 +1114,11 @@ void setup() {
 
     // We manually run this to update the NodeStatus
     nodeDB->notifyObservers(true);
+#ifdef SEEED_XIAO_S3
+    szBootMark(13, "READY");
+    if (!szTimerWake)
+        digitalWrite(48, LOW);
+#endif
 }
 
 #endif
