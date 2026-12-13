@@ -20,7 +20,7 @@ from PIL import Image, ImageTk
 import requests
 
 from gui import CONFIG, listen, table
-from measurements import DemoSoil, Grids, History, Site, report
+from measurements import DemoSoil, History, Site, report, load_soil, references
 
 INK = "#153c40"
 GREEN = "#007863"
@@ -282,7 +282,11 @@ class Dashboard:
             else:
                 self.grid.insert("", "end", iid=node, values=row)
             if node == self.node:
-                self.plot(points, last, reason)
+                try:
+                    limits = references(self.soil, s)
+                except (ValueError, ArithmeticError, OSError, RuntimeError) as exc:
+                    limits, reason = None, str(exc)
+                self.plot(points, last, reason, limits)
         if sites and not self.node:
             self.grid.selection_set(next(iter(sites)))
         if not sites:
@@ -313,7 +317,7 @@ class Dashboard:
                 command=lambda marker, n=node: self.grid.selection_set(n),
             )
 
-    def plot(self, points, last, reason):
+    def plot(self, points, last, reason, limits):
         self.title.config(text=f"{self.node}    /    {len(points)} uzoraka")
         self.fig.clear()
         a, b = self.fig.subplots(2, sharex=True)
@@ -342,18 +346,20 @@ class Dashboard:
                 label="±1σ vlage",
             )
             b.plot(dates, series("pressure_kpa"), ".-", color="#2072be", ms=3)
-            for label, y, c in [
-                ("FC", last.fc_pressure_kpa, GREEN),
-                ("WP", last.wp_pressure_kpa, "#be5839"),
-            ]:
-                if math.isfinite(y):
-                    b.axhline(y, color=c, ls="--", label=f"{label} {y:.1f}")
-            b.legend(fontsize=8, ncol=3)
             lo, hi = last.pressure_range_kpa
             reason = (
                 f"Poslednji proračun   {last.pressure_kpa:.2f} kPa   [{lo:.2f}, {hi:.2f}]   •   θ {100*last.theta:.1f}%   "
                 + " ".join(last.notes)
             )
+        if limits:
+            for label, y, c in [
+                ("FC", limits[0], GREEN),
+                ("WP", limits[1], "#be5839"),
+            ]:
+                if math.isfinite(y):
+                    b.axhline(y, color=c, ls="--", label=f"{label} {y:.1f}")
+            if b.get_legend_handles_labels()[0]:
+                b.legend(fontsize=8, ncol=3)
         for ax in (a, b):
             ax.grid(alpha=0.18)
             ax.spines[["top", "right"]].set_visible(False)
@@ -376,9 +382,19 @@ def main():
     parser.add_argument("--demo", action="store_true")
     args = parser.parse_args()
     events, stop = Queue(), threading.Event()
+    try:
+        soil = load_soil(args.soil_dir)
+    except (OSError, ValueError, RuntimeError) as exc:
+        parser.error(f"Greška učitavanja zemljišta — {exc}")
+    if soil:
+        print(f"EU-SoilHydroGrids • {soil.root}", flush=True)
     if args.demo:
-        history, soil = History(":memory:"), DemoSoil()
-        events.put("DEMO   •   Simulirani uzorci i zemljište")
+        history = History(":memory:")
+        if soil:
+            events.put("DEMO   •   Simulirani uzorci   •   EU-SoilHydroGrids")
+        else:
+            soil = DemoSoil()
+            events.put("DEMO   •   Simulirani uzorci i zemljište")
         for j, (lat, lon) in enumerate(
             [(44.808, 20.44), (44.79, 20.47), (44.812, 20.50)]
         ):
@@ -398,7 +414,6 @@ def main():
         history = History(CONFIG.with_name("network-" + cfg["channel"] + ".sqlite3"))
         if cfg["id"] not in history.sites():
             history.save(cfg["id"], Site())
-        soil = Grids(args.soil_dir) if args.soil_dir else None
         threading.Thread(
             target=listen, args=(args.port, cfg, events, stop, report), daemon=True
         ).start()

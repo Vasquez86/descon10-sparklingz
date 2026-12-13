@@ -11,7 +11,9 @@ python -m pip install -r requirements-dashboard.txt
 python dashboard.py --demo
 ```
 
-Demo koristi tri simulirana noda, izmišljene parametre zemljišta i zasebnu bazu u memoriji. Za prijem zatvori demo, stari GUI i sve što koristi isti port. Upari svaki senzor sa istim masterom preko `veza.py upari` po uputstvu ispod. Već uparene uređaje ne moraš ponovo podešavati. Priključi master i izaberi jednu komandu.
+Dashboard automatski traži raspakovane GeoTIFF slojeve u `soil-data/` u korenu projekta, zatim u `monitor/soil-data/` i u radnom direktorijumu. Opcija `--soil-dir` ima prednost. Terminal ispisuje pronađenu putanju. Posle dodavanja rastera ponovo pokreni dashboard.
+
+Demo koristi tri simulirana noda i zasebnu bazu u memoriji. Kada nađe rastere, koristi ih i u demo prikazu. Ako lokacija nije pokrivena, pomeri pin na pokriveno područje. Samo demo bez rastera koristi izmišljeno zemljište. Za prijem zatvori demo, stari GUI i sve što koristi isti port. Upari svaki senzor sa istim masterom preko `veza.py upari` po uputstvu ispod. Već uparene uređaje ne moraš ponovo podešavati. Priključi master i izaberi jednu komandu.
 
 ```bash
 python dashboard.py --port /dev/ttyACM0
@@ -23,7 +25,7 @@ Poslednji upareni ID se vidi odmah. Ostali nodovi se dodaju po prijemu ispravne 
 1. Izaberi red, upiši GPS ili klikni na mapu, unesi dubinu 0–200 cm i sačuvaj. OpenStreetMap zahteva internet i dobija zahteve za pločice prikazanog područja. Bez interneta koristi ručni unos. Prosek uz pin obuhvata konačne pritiske u poslednjih 60 minuta bez obzira na trajanje grafikona.
 2. Grafik 1/CAP prikazuje recipročnu vrednost sirovog ADC očitavanja. Nula i greška CAP daju prekid. Bez priključenih sondi ADC može plutati. Ostavi kalibraciju praznu tokom testa veze.
 3. Za pritisak unesi dve izmerene vrednosti CAP i odgovarajuće poznate zapreminske vlage u procentima, kao i standardnu devijaciju vlage u procentnim poenima (2 znači 0,02 m³/m³). Program linearno interpolira vlagu po 1/CAP samo između unetih tačaka. Ovo je jednostavna kalibracija po sondi. Za regresiju sa otporom i temperaturom potrebni su referentni uzorci. Promena lokacije, dubine ili kalibracije ponovo računa i staru istoriju istog ID-a.
-4. Za `--soil-dir` izaberi koren EU-SoilHydroGrids sa MRC, FC i WP GeoTIFF slojevima. Vidi nazive i redosled kanala u `soil_hydraulics.py`. Proveri faktore pre korišćenja stvarnih podataka. Klasa pretpostavlja 0,0001 za MRC i 0,01 za FC/WP. Rasteri nisu deo repozitorijuma.
+4. Za `--soil-dir` izaberi koren EU-SoilHydroGrids sa MRC, FC i WP GeoTIFF slojevima. Vidi nazive i redosled kanala u `soil_hydraulics.py`. Proveri faktore pre korišćenja stvarnih podataka. Klasa pretpostavlja 0,0001 za MRC i 0,01 za FC/WP. Za prikaz FC i WP dovoljni su pokrivena lokacija i dubina. Za krivu pritiska potrebna su i kalibrisana očitavanja i σ.
 5. Proračun uvek koristi `interpolate=True`. Linije FC i WP su pritisci na istoj van Genuchten krivoj. Osenčeni opseg je transformacija vlage ±1σ, bez greške samih mapa. Neograničeni pritisci se izostavljaju sa grafika i iz proseka.
 
 ## Linux

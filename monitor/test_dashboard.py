@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import rasterio
 from rasterio.transform import from_origin
-from measurements import DemoSoil, History, Site, Grids, report
+from measurements import DemoSoil, History, Site, load_soil, references, report
 
 
 class DashboardTests(unittest.TestCase):
@@ -46,11 +46,15 @@ class DashboardTests(unittest.TestCase):
 
     def test_rasters(self):
         with tempfile.TemporaryDirectory() as tmp:
+            monitor = Path(tmp) / "monitor"
+            monitor.mkdir()
+            folder = Path(tmp) / "soil-data" / "EU_014_023"
+            folder.mkdir(parents=True)
             for layer in (1, 2):
                 for name, bands in dict(
                     MRC=[500, 4800, 100, 15000, 3333], FC=[28 + layer * 2], WP=[13]
                 ).items():
-                    path = Path(tmp) / f"{name}_M_sl{layer}_EU_014_023.tif"
+                    path = folder / f"{name}_M_sl{layer}_EU_014_023.tif"
                     with rasterio.open(
                         path,
                         "w",
@@ -65,7 +69,14 @@ class DashboardTests(unittest.TestCase):
                     ) as ds:
                         ds.write(np.tile(np.array(bands)[:, None, None], (1, 4, 4)))
             self.h.add("A", 1, 100, [(1500, 0, 0, 44)] * 2)
-            _, last, avg, error = self.h.series("A", self.site, Grids(tmp), 100)
+            grids = load_soil(monitor=monitor)
+            limits = references(grids, Site(0, 0, 2.5))
+            self.assertIsNone(references(grids, Site()))
+            self.assertEqual(limits, references(load_soil(folder), self.site))
+            _, last, avg, error = self.h.series("A", self.site, grids, 100)
+            self.assertEqual(limits, (last.fc_pressure_kpa, last.wp_pressure_kpa))
+            folder.parent.rename(monitor / "soil-data")
+            self.assertEqual(limits, references(load_soil(monitor=monitor), self.site))
             self.assertFalse(error, error)
             self.assertAlmostEqual(last.theta, 0.25)
             self.assertAlmostEqual(last.fc_theta, 0.31)

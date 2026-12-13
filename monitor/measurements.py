@@ -5,11 +5,12 @@ from functools import lru_cache
 import json
 import math
 import sqlite3
+from pathlib import Path
 import time
 
 from gui import decode
 from veza import NAME
-from soil_hydraulics import SoilHydraulics
+from soil_hydraulics import SoilHydraulics, theta_to_pressure_kpa
 
 
 def report(packet, cfg):
@@ -81,6 +82,23 @@ class Grids(SoilHydraulics):
         return p, dict(info, notes=list(info["notes"]))
 
 
+def load_soil(directory=None, monitor=Path(__file__).resolve().parent):
+    if directory:
+        return Grids(Path(directory).expanduser())
+    for base in (monitor.parent, monitor, Path.cwd()):
+        folder = base / "soil-data"
+        if folder.is_dir() and any(folder.rglob("MRC_M_sl1_EU_*.tif")):
+            return Grids(folder)
+    return None
+
+
+def references(soil, site):
+    if soil is None or site.lat is None or site.depth is None:
+        return None
+    p, _ = soil.get_parameters(site.lat, site.lon, site.depth, interpolate=True)
+    return tuple(theta_to_pressure_kpa(p[k], p) for k in ("fc", "wp"))
+
+
 class DemoSoil(SoilHydraulics):
     def __init__(self):
         pass
@@ -148,7 +166,7 @@ class History:
         elif not site.cap1 or site.sigma is None:
             reason = "Unesi kalibraciju i grešku vlage σ."
         elif soil is None:
-            reason = "Nedostaju rasteri. Pokreni sa --soil-dir."
+            reason = "Nema MRC, FC i WP rastera u soil-data. Proveri --soil-dir."
         for t, cap in self.db.execute(
             "SELECT t,cap FROM samples WHERE node=? AND t BETWEEN ? AND ? ORDER BY t",
             (node, now - hours * 3600, now),
@@ -168,7 +186,7 @@ class History:
                     last = r
                     if t > now - 3600 and math.isfinite(r.pressure_kpa):
                         values.append(r.pressure_kpa)
-                except (ValueError, ArithmeticError, OSError) as exc:
+                except (ValueError, ArithmeticError, OSError, RuntimeError) as exc:
                     reason = str(exc)
             points.append((t, 1 / cap if cap else math.nan, r))
         if not last and not reason:
