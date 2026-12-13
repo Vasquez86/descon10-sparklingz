@@ -55,6 +55,12 @@ SerialConsole::SerialConsole() : StreamAPI(&Port), RedirectablePrint(&Port), con
     api_type = TYPE_SERIAL;
     assert(!console);
     console = this;
+#ifdef SEEED_XIAO_S3
+    // Keep the Meshtastic logging target alive, but reserve USB input for Sparklingz.
+    canWrite = false;
+    disable();
+    return;
+#endif
     canWrite = false; // We don't send packets to our port until it has talked to us first
 
 #ifdef RP2040_SLOW_CLOCK
@@ -88,6 +94,9 @@ int32_t SerialConsole::runOnce()
     }
 #endif
 
+#ifdef SEEED_XIAO_S3
+    return disable();
+#endif
     int32_t delay = runOncePart();
 #if defined(SERIAL_HAS_ON_RECEIVE) || defined(CONFIG_IDF_TARGET_ESP32S2)
     return Port.available() ? delay : INT32_MAX;
