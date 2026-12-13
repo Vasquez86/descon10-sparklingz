@@ -310,7 +310,6 @@ void setup()
 #ifdef SEEED_XIAO_S3
     static_assert(ARDUINO_USB_MODE == 1 && ARDUINO_USB_CDC_ON_BOOT, "Hardware CDC required");
     Serial.begin(115200);
-    consoleInit();
     extern void szBoot();
     szBoot();
 #endif
@@ -367,7 +366,8 @@ void setup()
     SEGGER_RTT_ConfigUpBuffer(SEGGER_STDOUT_CH, NULL, NULL, buflen, mode);
 #endif
 
-#if defined(DEBUG_PORT) && !defined(SEEED_XIAO_S3)
+#if defined(DEBUG_PORT) || defined(SEEED_XIAO_S3)
+    // SerialConsole constructs an OSThread and needs hasBeenSetup first.
     consoleInit();
 #endif
 

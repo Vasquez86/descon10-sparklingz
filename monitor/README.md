@@ -26,6 +26,8 @@ sha256sum -c SHA256SUMS
 python -m esptool --chip esp32s3 --port /dev/ttyACM0 --baud 460800 write-flash 0x10000 sparklingz-sensor.app.bin
 ```
 
+Posle upisa priključi samo senzor bez držanja BOOT i sačekaj pet sekundi. Zatvori serijski monitor. Iz direktorijuma monitor pokreni `python ../usb-test/provera.py sensor --port /dev/ttyACM0`. Očekuj `OK sensor`. Ako vidiš ponovljene restartove i ELF `74759841fd9703fa`, još radi prethodna verzija sa greškom pri pokretanju konzole.
+
 Odspoji senzor. Sačuvaj postojeća podešavanja prijemnika ako ih želiš kasnije vratiti.
 
 ### 2. Priključi samo običan Meshtastic master
@@ -47,6 +49,7 @@ python veza.py upari /dev/ttyACM0
 Skripta učitava stvarne postavke mastera. Tek kad ispiše zahtev za port senzora, odspoji master i priključi senzor bez držanja BOOT. Sačekaj pet sekundi i potvrdi port. Skripta proverava ID preko !STATUS i šalje ključ lokalno komandom !MONITOR. Koristi pouzdan računar. Ne objavljuj ključ. U ~/.config/sparklingz/monitor.json čuvaju se samo ime, ID i otisak ključa. Za zamenu senzora ponovi uparivanje.
 
 ### 4. Pokreni prijem
+
 
 Odspoji senzor i pokreni ga na USB punjaču bez prenosa podataka. Uz računar se pri resetu aktivira servisni režim koji pauzira slanje. Merenje baterije ostaje isključeno. Priključi master na računar.
 
