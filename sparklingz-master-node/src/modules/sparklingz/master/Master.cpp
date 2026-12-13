@@ -372,7 +372,7 @@ static bool handle(char *op) {
     U low, mv, duty, window;
     if (!number(s) || !number(g) || !number(window) || !number(low) ||
         !number(mv) || !number(duty) || window < 60 || window > 300 ||
-        low > 100 || mv > 4200 || duty > 50 || g < 900 || g % 900)
+        low > 100 || mv > 4200 || duty > 50 || g < 60 || g % 60)
       return false;
     for (int j = 0; j < 32; j++) {
       auto v = nodes[j];

@@ -1,0 +1,75 @@
+import unittest
+from unittest.mock import Mock
+from meshtastic.protobuf import channel_pb2, localonly_pb2
+import gui
+import veza
+
+
+class MonitorTests(unittest.TestCase):
+    def test_setup(self):
+        node = Mock()
+        node.localConfig = localonly_pb2.LocalConfig()
+        node.channels = [channel_pb2.Channel(role=1)]
+        veza.configure(node)
+        key = veza.master_key(node)
+        self.assertEqual(len(key), 32)
+        veza.configure(node)
+        self.assertEqual(key, veza.master_key(node))
+        node.localConfig.lora.channel_num = 2
+        with self.assertRaises(ValueError):
+            veza.master_key(node)
+
+    def test_pair(self):
+        port = Mock()
+        port.readline.side_effect = [b"log", b"@SZ 305419896 0 0 0",
+                                     b"@SZ MONITOR SZ-SENZOR-01 !12345678"]
+        key = bytes(range(32))
+        cfg = veza.pair(port, key)
+        self.assertEqual(cfg["id"], "!12345678")
+        self.assertNotIn(key.hex(), str(cfg))
+        port.write.assert_called_with(b"!MONITOR " + key.hex().encode() + b"\n")
+
+    def test_real_meshtastic_decoder(self):
+        from queue import Queue
+        from meshtastic.mesh_interface import MeshInterface
+        from meshtastic.protobuf import mesh_pb2, portnums_pb2
+
+        events = Queue()
+        iface = MeshInterface(noProto=True)
+        iface.nodesByNum = {}
+        iface.nodes = {}
+        cfg = dict(id="!12345678", name=veza.NAME)
+
+        def receive(packet, interface):
+            if interface is iface:
+                events.put(gui.decode(packet, cfg))
+
+        topic = "meshtastic.receive.text"
+        gui.pub.subscribe(receive, topic)
+        try:
+            packet = mesh_pb2.MeshPacket(to=0xffffffff)
+            setattr(packet, "from", 0x12345678)
+            packet.decoded.portnum = portnums_pb2.TEXT_MESSAGE_APP
+            packet.decoded.payload = b"SZ-SENZOR-01 #8 1,2,2500,40"
+            iface._handlePacketFromRadio(packet)
+            self.assertEqual(events.get(timeout=3)[1], [(1, 2, "25.00", 40)])
+        finally:
+            gui.pub.unsubscribe(receive, topic)
+            iface.close()
+
+    def test_filter(self):
+        cfg = dict(id="!12345678", name=veza.NAME)
+        line = veza.NAME + " #10" + " 1,200,-125,40" * 5 + " 0,4095,0,47"
+        packet = {"from": 0x12345678, "decoded": {"text": line}}
+        values, rows = gui.decode(packet, cfg)
+        self.assertEqual(values[2], 6)
+        self.assertEqual(rows[0][2], "-1.25")
+        self.assertEqual(rows[-1][:3], ("—", "—", "—"))
+        for change in [{"from": 42}, {"channel": 1}, {"decoded": {}},
+                       {"decoded": {"text": line.replace("01", "02")}},
+                       {"decoded": {"text": line + " 1,2,3,4"}}]:
+            self.assertIsNone(gui.decode(packet | change, cfg))
+
+
+if __name__ == "__main__":
+    unittest.main()
