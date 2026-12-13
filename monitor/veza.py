@@ -141,7 +141,7 @@ def main():
     if args.action == "provera":
         print("OK — master je spreman za uparivanje.")
         return
-    port = input("Priključi samo senzor, sačekaj 5 s i unesi port [/dev/ttyACM0] > ").strip()
+    port = input("Priključi samo senzor, sačekaj 10 s i unesi port [/dev/ttyACM0] > ").strip()
     with serial.Serial(port or "/dev/ttyACM0", 115200, timeout=.25,
                        write_timeout=2, exclusive=True) as dev:
         cfg = pair(dev, key)

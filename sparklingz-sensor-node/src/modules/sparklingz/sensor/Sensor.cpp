@@ -1,6 +1,7 @@
 #include "configuration.h"
 #ifdef SEEED_XIAO_S3
 #include "../common/App.h"
+#include "../common/UsbHost.h"
 #include "Board.h"
 namespace sz {
 RTC_NOINIT_ATTR static uint32_t memory[(sizeof(Retained) + 3) / 4];
@@ -18,7 +19,7 @@ struct Item {
 };
 static Item items[28];
 static U total, freshCount, report, beginAt, joinToken, waitUntil, pace, step;
-static bool registered, done, detailsSent, serviceMode;
+static bool registered, done, detailsSent, serviceMode, forcedService;
 static U resetChallenge;
 static bool monitorMode;
 static Tx *monitorTx;
@@ -31,6 +32,18 @@ static U freshGen() {
   return old + 1;
 }
 static void sleepNow() {
+  // A connected computer must not lose its service port during a sleep decision.
+  if (forcedService || usbHostPresent()) {
+    serviceMode = true;
+    armed = false;
+    config.lora.tx_enabled = false;
+    // Timer wakes can still have retained radio GPIO holds; release before
+    // proceeding with SPI/radio initialization in the service boot path.
+    gpio_deep_sleep_hold_dis();
+    gpio_hold_dis(GPIO_NUM_41);
+    gpio_hold_dis(GPIO_NUM_42);
+    return;
+  }
   off();
   auto radio = RadioLibInterface::instance;
   if (radio) {
@@ -356,15 +369,34 @@ ProcessMessage Link::handleReceived(const meshtastic_MeshPacket &mp) {
 static void boot() {
   off();
   pinMode(USER_BUTTON, INPUT_PULLUP);
-  serviceMode = !digitalRead(USER_BUTTON);
+  forcedService = !digitalRead(USER_BUTTON);
+  serviceMode = forcedService;
   // Allow enumeration on reset without delaying timer wakes.
   if (!serviceMode && esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_TIMER) {
-    delay(20); // HWCDC initially assumes a host until the first missing SOF ticks.
+    delay(20); // Let the USB bus status settle before choosing service mode.
     const uint32_t start = millis();
-    while (!HWCDC::isPlugged() && millis() - start < 1500) delay(10);
-    serviceMode = HWCDC::isPlugged();
+    while (!usbHostPresent() && millis() - start < 8000) delay(20);
+    serviceMode = usbHostPresent();
   }
-  nvs.begin("sparkling", false);
+  if (!nvs.begin("sparkling", false)) {
+    // Preserve any valid retained samples; do not attempt to provision or TX.
+    if (!rtc.valid()) {
+      rtc = Retained{};
+      rtc.magic = 0x535a0001;
+      rtc.duty.reset(mono());
+    }
+    budget = &rtc.duty;
+    armed = false;
+    registered = false;
+    forcedService = serviceMode = true;
+    gpio_deep_sleep_hold_dis();
+    gpio_hold_dis(GPIO_NUM_41);
+    gpio_hold_dis(GPIO_NUM_42);
+    LOG_ERROR("[SPARKLINGZ][BOOT] NVS OPEN FAILED; service only");
+    return;
+  }
+  if (usbHostPresent())
+    Serial.println("[SPARKLINGZ][BOOT] NVS OK");
   if constexpr (hasDivider) batteryGain = nvs.getUInt("gain", 1000000);
   if (esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_TIMER || !rtc.valid()) {
     rtc = Retained{};
@@ -404,6 +436,7 @@ static void boot() {
   if (!rtc.generation) {
     rtc.nextSample = now() + 60;
     sleepNow();
+    return;
   }
 
   if (now() >= rtc.nextSample) {
@@ -478,9 +511,9 @@ static void monitorTick() {
 static void tick() {
   if (serviceMode) {
     usb();
-    static uint32_t lastHost = 0;
-    if (HWCDC::isPlugged()) lastHost = millis();
-    if (millis() - lastHost > 300000) {
+    static uint32_t lastHost = millis();
+    if (usbHostPresent()) lastHost = millis();
+    if (!forcedService && millis() - lastHost > 300000) {
       reschedule();
       sleepNow();
     }

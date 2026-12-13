@@ -15,7 +15,7 @@ cmd, pattern = {
 }[args.uloga]
 port = args.port
 if not port:
-    ports = [p.device for p in comports() if (p.vid, p.pid) == (0x303A, 0x1001)]
+    ports = [p.device for p in comports() if (p.vid, p.pid) in {(0x2886, 0x0059), (0x303A, 0x1001)}]
     if len(ports) != 1:
         parser.error(f"Priključi samo jednu ploču ili zadaj --port. Nađeni portovi {ports}")
     port = ports[0]

@@ -1,15 +1,14 @@
 esptool.py v4.11.0
-File size: 863248 (bytes)
+File size: 867008 (bytes)
 Image version: 1
-Entry point: 40376e90
-7 segments
+Entry point: 40376b6c
+6 segments
 
-Segment 1: len 0x350e8 load 0x3c090020 file_offs 0x00000018 [DROM]
-Segment 2: len 0x042d4 load 0x3fc95a80 file_offs 0x00035108 [BYTE_ACCESSIBLE,MEM_INTERNAL,DRAM]
-Segment 3: len 0x06c2c load 0x40374000 file_offs 0x000393e4 [MEM_INTERNAL,IRAM]
-Segment 4: len 0x87d2c load 0x42000020 file_offs 0x00040018 [IROM]
-Segment 5: len 0x0ae50 load 0x4037ac2c file_offs 0x000c7d4c [MEM_INTERNAL,IRAM]
-Segment 6: len 0x00004 load 0x50000000 file_offs 0x000d2ba4 [RTC_DATA]
-Segment 7: len 0x0002c load 0x600fe000 file_offs 0x000d2bb0 [RTC_DRAM,RTC_IRAM]
-Checksum: 8e (valid)
-Validation Hash: f489fb60096bb534160eccc12bfd3e68d427033c1cdbcdb47e758732a5990509 (valid)
+Segment 1: len 0x34cb0 load 0x3c090020 file_offs 0x00000018 [DROM]
+Segment 2: len 0x04408 load 0x3fc92900 file_offs 0x00034cd0 [BYTE_ACCESSIBLE,MEM_INTERNAL,DRAM]
+Segment 3: len 0x06f30 load 0x40374000 file_offs 0x000390e0 [MEM_INTERNAL,IRAM]
+Segment 4: len 0x8c0a0 load 0x42000020 file_offs 0x00040018 [IROM]
+Segment 5: len 0x079c8 load 0x4037af30 file_offs 0x000cc0c0 [MEM_INTERNAL,IRAM]
+Segment 6: len 0x00004 load 0x50000000 file_offs 0x000d3a90 [RTC_DATA]
+Checksum: 6b (valid)
+Validation Hash: 40d81e733b1d89748cb2544ba0fb05098ac427d050d1f4f8e35b6f9069522651 (valid)

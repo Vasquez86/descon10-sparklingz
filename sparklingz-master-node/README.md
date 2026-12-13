@@ -5,6 +5,22 @@ EU_868 MEDIUM_FAST. See UPSTREAM.md and docs/TEST_PLAN.md before deployment.
 Use a suitable antenna and confirm local regulations before enabling a radio.
 The two role folders are independent. Build inside this directory only.
 
+## USB boot recovery (source revision)
+
+The normal XIAO environment now uses TinyUSB (USB mode 0), like upstream
+2.7.26. Cold boots allow up to eight seconds for host enumeration. The
+sensor's timer wake path does not wait. Holding the user button during sensor
+reset forces service mode until reset; a detected host prevents sensor sleep.
+Stock Power FSM sleep/shutdown requests are disabled for these Sparklingz roles.
+The master never uses the sensor deep-sleep path.
+
+Boot traces identify the last initialization stage and include the reset reason
+when USB is available. GPIO48 is on during cold boot and off after READY.
+Existing release binaries predate this source change; do not mistake them for
+a new build. Build with PlatformIO, then flash the resulting application with
+esptool directly in ROM download mode (see the boot recovery guide at repo root).
+Do not erase or overwrite LittleFS when updating a provisioned device.
+
 ## Build and test
 
 Linux, Python 3.12, git, g++, OpenSSL development headers and Internet

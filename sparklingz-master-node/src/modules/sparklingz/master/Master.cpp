@@ -399,10 +399,15 @@ static void command(char *line) {
   Serial.println(op && handle(op) ? "@SZ OK" : "@SZ ERROR");
 }
 static void boot() {
-  nvs.begin("sparkling", false);
-  armed = loadSecret();
   budget = &masterDuty;
   budget->reset(mono());
+  if (!nvs.begin("sparkling", false)) {
+    armed = false;
+    LOG_ERROR("[SPARKLINGZ][BOOT] NVS OPEN FAILED; radio TX disabled");
+    return;
+  }
+  armed = loadSecret();
+  LOG_INFO("[SPARKLINGZ][BOOT] NVS OK");
   for (int i = 0; i < 32; i++) {
     char k[12];
     keyName(i, k);
