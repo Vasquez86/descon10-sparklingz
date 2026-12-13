@@ -337,6 +337,13 @@ static void boot() {
   off();
   pinMode(USER_BUTTON, INPUT_PULLUP);
   serviceMode = !digitalRead(USER_BUTTON);
+  // Allow enumeration on reset without delaying timer wakes.
+  if (!serviceMode && esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_TIMER) {
+    delay(20); // HWCDC initially assumes a host until the first missing SOF ticks.
+    const uint32_t start = millis();
+    while (!HWCDC::isPlugged() && millis() - start < 1500) delay(10);
+    serviceMode = HWCDC::isPlugged();
+  }
   nvs.begin("sparkling", false);
   if constexpr (hasDivider) batteryGain = nvs.getUInt("gain", 1000000);
   if (esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_TIMER || !rtc.valid()) {
@@ -419,7 +426,9 @@ static void boot() {
 static void tick() {
   if (serviceMode) {
     usb();
-    if (millis() > 300000) {
+    static uint32_t lastHost = 0;
+    if (HWCDC::isPlugged()) lastHost = millis();
+    if (millis() - lastHost > 300000) {
       reschedule();
       sleepNow();
     }
