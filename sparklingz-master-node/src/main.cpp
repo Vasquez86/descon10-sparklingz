@@ -305,10 +305,15 @@ void printInfo()
     LOG_INFO("S:B:%d,%s,%s,%s", HW_VENDOR, optstr(APP_VERSION), optstr(APP_ENV), optstr(APP_REPO));
 }
 #ifndef PIO_UNIT_TESTING
-void setup()
-{
+void setup() {
 #ifdef SEEED_XIAO_S3
-    static_assert(ARDUINO_USB_MODE == 1 && ARDUINO_USB_CDC_ON_BOOT, "Hardware CDC required");
+#ifdef SPARKLINGZ_USB0_TEST
+    static_assert(ARDUINO_USB_MODE == 0 && ARDUINO_USB_CDC_ON_BOOT,
+                  "TinyUSB CDC required for USB0 test");
+#else
+    static_assert(ARDUINO_USB_MODE == 1 && ARDUINO_USB_CDC_ON_BOOT,
+                  "Hardware CDC required");
+#endif
     Serial.begin(115200);
     consoleInit();
     extern void szBoot();
