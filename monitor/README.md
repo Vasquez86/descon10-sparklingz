@@ -53,7 +53,15 @@ Skripta učitava stvarne postavke mastera. Tek kad ispiše zahtev za port senzor
 ### 4. Pokreni prijem
 
 
-Odspoji senzor i pokreni ga na USB punjaču bez prenosa podataka. Uz računar se pri resetu aktivira servisni režim koji pauzira slanje. Merenje baterije ostaje isključeno. Priključi master na računar.
+Posle uparivanja resetuj senzor bez držanja dugmadi. Za autonomni rad koristi USB punjač bez podataka. Za testiranje možeš ostaviti upareni senzor na računaru. Tada ostaje budan i šalje dok pratiš serijski ispis. Merenje baterije ostaje isključeno. Priključi i master, proveri oba porta sa `python -m serial.tools.list_ports -v` i prilagodi brojeve u komandama. Otvori poseban terminal za svaki uređaj.
+
+Ako je senzor na ACM1, pokreni `python -m serial.tools.miniterm /dev/ttyACM1 115200 --eol LF --echo`. Komanda `!STATUS` ostaje dostupna. Izlaz je Ctrl+]. Tumačenje poruka
+
+- `[USB] service only` znači da automatska predaja miruje. Ako je `monitor=0`, proveri uparivanje i resetuj posle prenosa ključa. Ako je `forced=1`, proveri korisničko dugme i NVS log.
+- `[SAMPLE]` pokazuje ADC, temperaturu u stotinkama stepena i preostalu blokadu u sekundama (`lock_s`). Bez sondi vrednosti nisu pouzdane. Kada je postavljen bit 4, zanemari temperaturu.
+- `[TX] queued` znači da je poruka predata redu za slanje. `radio complete` potvrđuje lokalni završetak predaje. Prijem proveri u GUI-ju. `timeout` i `blocked or failed` znače da nema potvrde završetka.
+
+Za master na ACM0 pokreni
 
 ```bash
 python gui.py --port /dev/ttyACM0

@@ -108,11 +108,18 @@ static void sync(U t) {
     reschedule();
   }
 }
+static void pauseUsbTx() {
+  armed = false;
+  config.lora.tx_enabled = false;
+  if (usbHostPresent()) Serial.println("[USB] Config changed. RESET to apply");
+}
 static void command(char *line) {
   if (!strncmp(line, "MONITOR ", 8)) {
     B key[32];
-    if (parseKey(line + 8, key) && nvs.putBytes("monitor", key, 32) == 32)
+    if (parseKey(line + 8, key) && nvs.putBytes("monitor", key, 32) == 32) {
+      pauseUsbTx();
       Serial.printf("@SZ MONITOR %s !%08x\n", monitorName, unsigned(me()));
+    }
     return;
   }
   if (!strcmp(line, "REGISTRATION")) {
@@ -137,6 +144,7 @@ static void command(char *line) {
       nvs.remove("monitor");
       nvs.remove("gain");
       registered = false;
+      pauseUsbTx();
       Serial.println("@SZ UNPAIRED");
     }
     return;
@@ -181,7 +189,7 @@ static void command(char *line) {
         Serial.printf("@SZ %s\n", file.name());
     return;
   }
-  if (!strcmp(line, "REPORT") && registered && loadSecret() &&
+  if (!strcmp(line, "REPORT") && !monitorMode && registered && loadSecret() &&
       remaining() >= 2000) {
     rtc.urgent = true;
     rtc.nextSample = now();
@@ -206,6 +214,7 @@ static void command(char *line) {
       nvs.putBytes("identity", &v, sizeof v) == sizeof v) {
     nvs.remove("cfg");
     nvs.remove("monitor");
+    pauseUsbTx();
     Serial.println("@SZ OK");
   }
 }
@@ -426,7 +435,7 @@ static void boot() {
     if (!rtc.nextReport)
       rtc.nextReport = next(now(), 0, rtc.cfg.report);
   }
-  armed = (monitorMode || loadSecret()) && !serviceMode && rtc.generation;
+  armed = (monitorMode || loadSecret()) && (!serviceMode || (monitorMode && !forcedService)) && rtc.generation;
   if (serviceMode) {
     gpio_deep_sleep_hold_dis();
     gpio_hold_dis(GPIO_NUM_41);
@@ -485,6 +494,46 @@ static void boot() {
     rtc.joinAfter = mono() + rtc.backoff + esp_random() % rtc.backoff;
   }
 }
+static void monitorTick();
+static void usbMonitorTick() {
+  const U t = mono();
+  if (monitorTx) {
+    // Recycle only after the radio has completed or the slot has expired.
+    portENTER_CRITICAL(&mux);
+    B state = monitorTx->state;
+    bool expired = t >= deadline;
+    if (state >= 4 || expired) {
+      monitorTx->state = 0;
+      monitorTx = nullptr;
+    }
+    portEXIT_CRITICAL(&mux);
+    if (!monitorTx)
+      Serial.printf("[TX] #%u %s\n", unsigned(report),
+                    state == 4 ? "radio complete" : state == 5 ? "blocked or failed" : "timeout");
+  }
+  if (now() >= rtc.nextSample) {
+    sample();
+    const auto &p = rtc.packets[0];
+    if (p.size) {
+      const auto &s = p.samples[p.size - 1];
+      Serial.printf("[SAMPLE] #%u CAP=%u RES=%u TEMP_centi=%d flags=%u lock_s=%u\n",
+                    unsigned(s.id), s.cap, s.res, s.temp, s.flags,
+                    unsigned(t < rtc.duty.unlock ? rtc.duty.unlock - t : 0));
+    }
+  }
+  if (monitorTx || now() < rtc.nextReport) return;
+  rtc.nextReport = next(now(), 0, rtc.cfg.report);
+  if (!rtc.used || rtc.inhibit || remaining() < 2000) {
+    Serial.println("[TX] waiting for duty budget, battery or samples");
+    return;
+  }
+  report = ++rtc.reportCounter;
+  beginAt = mono();
+  deadline = beginAt + rtc.cfg.slot;
+  monitorTick();
+  Serial.printf("[TX] #%u %s samples=%u\n", unsigned(report),
+                monitorTx ? "queued" : "queue failed", unsigned(rtc.count()));
+}
 static void monitorTick() {
   if (mono() >= deadline || rtc.inhibit ||
       (monitorTx && monitorTx->state >= 4)) {
@@ -513,6 +562,16 @@ static void tick() {
     usb();
     static uint32_t lastHost = millis();
     if (usbHostPresent()) lastHost = millis();
+    if (monitorMode && armed && !forcedService) {
+      usbMonitorTick();
+    } else {
+      static uint32_t lastInfo;
+      if (millis() - lastInfo >= 10000) {
+        lastInfo = millis();
+        Serial.printf("[USB] service only monitor=%u forced=%u armed=%u\n",
+                      monitorMode, forcedService, armed);
+      }
+    }
     if (!forcedService && millis() - lastHost > 300000) {
       reschedule();
       sleepNow();

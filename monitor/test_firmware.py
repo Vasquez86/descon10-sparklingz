@@ -20,9 +20,19 @@ U t, deadline=4000, beginAt, report=1;
 bool monitorMode=true;
 const char monitorName[]="SZ-SENZOR-01";
 struct Tx { int state; } *monitorTx;
+#define portENTER_CRITICAL(x)
+#define portEXIT_CRITICAL(x)
+struct { void printf(const char*, ...){} void println(const char*){} } Serial;
+U remaining(){ return rtc.duty.available(t,50); }
+Tx slot{};
+bool usbTest=false;
 struct Link {
   std::string line;
-  Tx *text(const char *s) { line=s; return nullptr; }
+  Tx *text(const char *s) { line=s;
+    if(!usbTest) return nullptr;
+    assert(slot.state==0);
+    slot.state=1;
+    return &slot; }
 } linkMock, *linker=&linkMock;
 U mono(){return t;}
 U now(){return t;}
@@ -54,9 +64,24 @@ int main(){
         }
     }
     assert(report==3);
+    rtc=Retained{};
+    rtc.duty.reset(0);
+    rtc.nextReport=60;
+    usbTest=true;
+    for(t=0;t<=3660+70*60;t++){
+        usbMonitorTick();
+        if(t<3660) assert(!monitorTx && !rtc.reportCounter);
+        if(t>=3660 && t%60==0){
+            assert(monitorTx && rtc.count()==6);
+            assert(report==1+(t-3660)/60);
+            assert(rtc.duty.take(t,500,50));
+            monitorTx->state=4;
+        } else assert(!monitorTx);
+    }
+    assert(report==71);
 }
 """)
     exe = code.with_suffix("")
     subprocess.run(["g++", "-std=c++17", "-I", base / "common", code, "-lcrypto", "-o", exe], check=True)
     subprocess.run([exe], check=True)
-    print("PASS 10 s / 60 s, RTC, cold start and six most recent samples")
+    print("PASS 10 s / 60 s, RTC, cold start and six most recent samples, 71 USB reports")

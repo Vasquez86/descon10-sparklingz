@@ -21,4 +21,4 @@ python provera.py sensor --port /dev/ttyACM0
 
 Očekuje se OK za priključenu ulogu. Provera šalje samo upit o verziji ili statusu. Monitor se ponovo otvara posle svakog priključenja.
 
-Senzor pri resetu čeka do 8 s na USB host. Uz aktivan host ulazi u servisni režim koji pauzira automatsko LoRa slanje. Za autonomni rad pokreni ga preko USB punjača bez podataka. Za servis koristi pouzdan računar jer port prihvata komande za konfiguraciju. Buđenje tajmerom preskače ovu proveru. Ako je senzor već uspavan na drugom napajanju, poveži ga sa računarom i pritisni RESET.
+Senzor pri resetu čeka do 8 s na USB host. Upareni senzor u režimu MONITOR ostaje budan i šalje uz aktivan USB host. Prisilni servisni režim pauzira predaju. Za autonomni rad pokreni ga preko USB punjača bez podataka. Za servis koristi pouzdan računar jer port prihvata komande za konfiguraciju. Buđenje tajmerom preskače ovu proveru. Ako je senzor već uspavan na drugom napajanju, poveži ga sa računarom i pritisni RESET.

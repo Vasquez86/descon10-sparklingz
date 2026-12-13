@@ -187,7 +187,7 @@ def main():
     CONFIG.parent.mkdir(parents=True, exist_ok=True)
     CONFIG.write_text(json.dumps(cfg), encoding="utf-8")
     print("Upareno", cfg["name"], cfg["id"])
-    print("Pokreni senzor na USB punjaču bez podataka. Vrati master na računar.")
+    print("Resetuj senzor. Za praćenje koristi drugi USB port, a za autonomni rad punjač. Vrati master na računar.")
 
 
 if __name__ == "__main__":
