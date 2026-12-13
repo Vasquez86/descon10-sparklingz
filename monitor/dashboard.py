@@ -352,6 +352,15 @@ class Dashboard:
                 + " ".join(last.notes)
             )
         if limits:
+            fc, wp = limits
+            if math.isfinite(wp) and abs(wp) > 10 * max(abs(fc), 1):
+                b.set_yscale("symlog", linthresh=10)
+                b.yaxis.set_major_formatter("{x:g}")
+                b.set_title(
+                    "Matrični pritisak   ·   kPa   ·   simetrična log skala",
+                    loc="left",
+                    fontsize=11,
+                )
             for label, y, c in [
                 ("FC", limits[0], GREEN),
                 ("WP", limits[1], "#be5839"),

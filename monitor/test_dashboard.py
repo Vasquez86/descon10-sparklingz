@@ -44,6 +44,27 @@ class DashboardTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             Site(lat=10).validate()
 
+    @unittest.skipUnless(
+        (Path(__file__).resolve().parents[1] / "soil-data" / "EU_054_009").is_dir(),
+        "Bez EU rastera",
+    )
+    def test_repository_soil(self):
+        grids = load_soil()
+        for j, (lat, lon) in enumerate(
+            [(44.808, 20.44), (44.79, 20.47), (44.812, 20.50)]
+        ):
+            site = Site(lat, lon, 15 + j * 5, 10, 1, 2000, 20, 1000, 50)
+            self.h.add("A", j, 100 + j, [(1500, 0, 0, 44)])
+            _, last, avg, error = self.h.series("A", site, grids, 100 + j)
+            self.assertFalse(error, error)
+            fc, wp = references(grids, site)
+            self.assertLess(wp, avg)
+            self.assertLess(avg, fc)
+            self.assertLess(last.pressure_low_kpa, avg)
+            self.assertLess(avg, last.pressure_high_kpa)
+            if j == 0:
+                self.assertAlmostEqual(avg, -46.35, places=2)
+
     def test_rasters(self):
         with tempfile.TemporaryDirectory() as tmp:
             monitor = Path(tmp) / "monitor"

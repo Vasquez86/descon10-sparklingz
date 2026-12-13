@@ -102,3 +102,9 @@ Ime je oznaka u poruci. U Meshtastic listi čvorova može se videti samo ID. GUI
 ## Testovi
 
 `python -m unittest -v` proverava podešavanje, uparivanje, filter i dekodiranje Meshtastic paketa bez fizičkog radija. `python test_firmware.py` koristi g++ i libssl-dev za simulaciju uzorkovanja i formiranja poruka.
+
+### Provera sa podacima iz repozitorijuma
+
+`python dashboard.py --demo` koristi stvarne parametre zemljišta iz 20 područja i simulirane uzorke. Za prvu lokaciju (44.808, 20.440, 15 cm) probni unos vlage 30 ± 1 procentni poen daje −46,35 kPa, interval od −55,68 do −38,71 kPa, FC −32,40 kPa i WP −1071,08 kPa. Proveri pomoću `python -m unittest test_dashboard.DashboardTests.test_repository_soil`.
+
+Kad je apsolutni WP preko deset puta veći od apsolutnog FC (uz prag od 1 kPa), osa pritiska koristi simetričnu logaritamsku skalu sa linearnim delom oko nule do ±10 kPa. Vrednosti i satni prosek ostaju u kPa.
