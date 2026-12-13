@@ -375,6 +375,18 @@ ProcessMessage Link::handleReceived(const meshtastic_MeshPacket &mp) {
   }
   return ProcessMessage::STOP;
 }
+// In text mode at most one bounded packet is admitted per minute.
+// A cold restart always starts a fresh full minute before the first TX.
+static void monitorSchedule(bool cold) {
+  const U start = cold ? mono() : rtc.cfg.start;
+  rtc.cfg = Config{};
+  rtc.cfg.start = rtc.cfg.epoch = start;
+  if (cold) {
+    rtc.nextSample = start + rtc.cfg.sample;
+    rtc.nextReport = start + rtc.cfg.report;
+    rtc.duty.unlock = rtc.nextReport;
+  }
+}
 static void boot() {
   off();
   pinMode(USER_BUTTON, INPUT_PULLUP);
@@ -407,7 +419,8 @@ static void boot() {
   if (usbHostPresent())
     Serial.println("[SPARKLINGZ][BOOT] NVS OK");
   if constexpr (hasDivider) batteryGain = nvs.getUInt("gain", 1000000);
-  if (esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_TIMER || !rtc.valid()) {
+  const bool cold = esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_TIMER || !rtc.valid();
+  if (cold) {
     rtc = Retained{};
     rtc.magic = 0x535a0001;
     rtc.generation = freshGen();
@@ -429,11 +442,10 @@ static void boot() {
   monitorMode = nvs.getBytesLength("monitor") == 32 &&
                 nvs.getBytes("monitor", secret.channel, 32) == 32;
   if (monitorMode) {
-    rtc.cfg = Config{};
+    monitorSchedule(cold);
+    textOnly = true;
     target = rtc.cfg.duty;
     registered = true; // No application-level JOIN on a vanilla receiver.
-    if (!rtc.nextReport)
-      rtc.nextReport = next(now(), 0, rtc.cfg.report);
   }
   armed = (monitorMode || loadSecret()) && (!serviceMode || (monitorMode && !forcedService)) && rtc.generation;
   if (serviceMode) {
@@ -451,7 +463,7 @@ static void boot() {
   if (now() >= rtc.nextSample) {
     sample();
   }
-  bool due = registered ? (now() >= rtc.nextReport || rtc.urgent)
+  bool due = registered ? (now() >= rtc.nextReport || (!monitorMode && rtc.urgent))
                         : mono() >= rtc.joinAfter;
   if (!rtc.used) {
     if (now() >= rtc.nextReport)
@@ -522,7 +534,7 @@ static void usbMonitorTick() {
     }
   }
   if (monitorTx || now() < rtc.nextReport) return;
-  rtc.nextReport = next(now(), 0, rtc.cfg.report);
+  rtc.nextReport = next(now(), rtc.cfg.start, rtc.cfg.report);
   if (!rtc.used || rtc.inhibit || remaining() < 2000) {
     Serial.println("[TX] waiting for duty budget, battery or samples");
     return;

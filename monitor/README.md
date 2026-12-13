@@ -67,7 +67,7 @@ Za master na ACM0 pokreni
 python gui.py --port /dev/ttyACM0
 ```
 
-Posle hladnog starta senzora radio-predaja je blokirana 61 minut. Ostavi ga neprekidno uključenog, prva predaja se očekuje oko 61–62. minuta ako postoje uslovi za slanje. Zatim se na svakih 60 s šalje do šest najnovijih uzoraka merenih na 10 s. GUI uživo čuva poslednjih 500 primljenih poruka u memoriji. Klik na poruku prikazuje uzorke po redosledu. Vreme je lokalno vreme prijema na računaru. Ako se USB prekine, ponovo pokreni GUI.
+U režimu MONITOR senzor uzorkuje na 10 s. Prvi izveštaj je zakazan 60 s od početka rada, posle šest merenja, a naredni na svakih 60 s. Inicijalizacija USB-a i radija može dodati nekoliko sekundi. Posle restarta ponovo se čeka samo jedan minut. Važi ograničenje od jedne tekstualne predaje po ciklusu do 2 s uz postojeću proveru ukupnog vremena predaje. GUI uživo čuva poslednjih 500 primljenih poruka u memoriji. Klik na poruku prikazuje uzorke po redosledu. Vreme je lokalno vreme prijema na računaru. Ako se USB prekine, ponovo pokreni GUI.
 
 Primer skraćene poruke je `SZ-SENZOR-01 #3 2030,1280,2310,40`. Redom se prenose dva sirova ADC očitavanja, temperatura u stotinkama °C i zastavice. Bitovi 1, 2 i 4 označavaju neispravna očitavanja pojedinačnih senzora, 8 nedostupnu bateriju i 32 nesinhronizovan sat. Nepovezani analogni ulazi mogu pokazivati nasumične vrednosti.
 

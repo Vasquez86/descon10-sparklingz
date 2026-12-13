@@ -34,6 +34,7 @@ struct Secret {
 static Preferences nvs;
 static Secret secret{};
 static bool armed = false;
+static bool textOnly = false;
 static U deadline = 0;
 static Duty *budget;
 static U target = 50;
@@ -59,6 +60,7 @@ static bool reserve(U id, U ms) {
   portENTER_CRITICAL(&mux);
   auto t = findTx(id);
   bool ok = armed && t && t->state == 1 &&
+            (!textOnly || ms <= 2000) &&
             (!deadline || mono() + 1 + (ms + 999) / 1000 < deadline) &&
             budget->take(mono(), ms, target);
   if (t && t->state == 1)
