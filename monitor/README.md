@@ -1,5 +1,7 @@
 # Sparklingz pregled preko običnog Meshtastic čvora
 
+[English installation, build, pairing and operating guide](../USER_GUIDE.md)
+
 Senzor XIAO ESP32-S3 + Wio-SX1262 šalje direktnu tekstualnu poruku na privatnom primarnom kanalu Sparklingz. Prijemnik ostaje na originalnom Meshtastic firmware-u. Koristi samo tamo gde je EU_868 dozvoljen. Obe ploče moraju imati odgovarajuće antene. Ploče isključi pre montaže.
 
 ## Dashboard za celu mrežu
